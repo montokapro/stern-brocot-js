@@ -1,0 +1,110 @@
+// Rendering. The math and geometry come from logic.js and labels.js;
+// this file only turns them into SVG.
+
+import { buildTree, layoutTree } from './logic.js';
+import {
+  matrixLabel,
+  rationalLabel,
+  continuedFractionShorthandLabel,
+  continuedFractionLabel,
+} from './labels.js';
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const MAX_DEPTH = 3;
+const CORNER = 0.08;        // corner radius, as a fraction of a box's shorter side
+const FILL = 0.8;           // fraction of its box a label may occupy
+const BASE_FONT_SIZE = 100; // only used for measuring; the result doesn't depend on it
+
+// A view is a name and a function from a node to MathML. The button cycles through them.
+const VIEWS = [
+  { name: 'Matrices', label: matrixLabel },
+  { name: 'Rationals', label: rationalLabel },
+  { name: 'Continued fractions', label: continuedFractionShorthandLabel },
+  { name: 'Nested continued fractions', label: continuedFractionLabel },
+];
+
+// ---------- state ----------
+
+const tree = buildTree({ maxDepth: MAX_DEPTH }); // structure only; independent of size
+let nodes = [];                                  // the tree with positions, for the current size
+let viewIndex = 0;
+
+// ---------- scene ----------
+
+const svg = document.getElementById('tree');
+const viewButton = document.getElementById('view');
+
+function svgEl(tag, attrs = {}) {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [name, val] of Object.entries(attrs)) el.setAttribute(name, val);
+  return el;
+}
+
+const boxLayer = svgEl('g');
+const labelLayer = svgEl('g');
+svg.append(boxLayer, labelLayer);
+
+// ---------- labels ----------
+
+// A foreignObject the size of the node, holding one label. One function serves every view.
+function mathLabel(n, markup) {
+  const box = svgEl('foreignObject', {
+    x: n.x - n.w / 2, y: n.y - n.h / 2, width: n.w, height: n.h,
+  });
+  box.innerHTML = `<div class="math">${markup}</div>`;
+  return box;
+}
+
+// Sets the label's font size so its <math> fills FILL of the box, whatever the label is.
+// It needs the box to be in the document, so call it after appending.
+function fitToBox(box) {
+  const text = box.querySelector('.math');
+  text.style.fontSize = `${BASE_FONT_SIZE}px`;
+  const slot = box.getBoundingClientRect();
+  const content = box.querySelector('math').getBoundingClientRect();
+  if (!content.width || !content.height) return;
+  const scale = FILL * Math.min(slot.width / content.width, slot.height / content.height);
+  text.style.fontSize = `${BASE_FONT_SIZE * scale}px`;
+}
+
+function fitLabels() {
+  labelLayer.querySelectorAll('foreignObject').forEach(fitToBox);
+}
+
+// ---------- rendering ----------
+
+function renderBoxes() {
+  boxLayer.replaceChildren(...nodes.map((n) => svgEl('rect', {
+    class: 'box',
+    x: n.x - n.w / 2, y: n.y - n.h / 2, width: n.w, height: n.h,
+    rx: Math.min(n.w, n.h) * CORNER,
+  })));
+}
+
+function renderLabels() {
+  const { name, label } = VIEWS[viewIndex];
+  labelLayer.replaceChildren(...nodes.map((n) => mathLabel(n, label(n))));
+  fitLabels();
+  viewButton.textContent = `View: ${name}`;
+}
+
+// Lays the tree out in the SVG's own pixels, so the space it divides is exactly
+// the space on screen, and redoes it whenever the window changes size.
+function render() {
+  const { width, height } = svg.getBoundingClientRect();
+  if (!width || !height) return;
+  nodes = layoutTree(tree, { width, height }).nodes;
+  svg.setAttribute('viewBox', `${-width / 2} ${-height / 2} ${width} ${height}`);
+  renderBoxes();
+  renderLabels();
+}
+
+// ---------- wiring ----------
+
+viewButton.addEventListener('click', () => {
+  viewIndex = (viewIndex + 1) % VIEWS.length;
+  renderLabels();
+});
+
+new ResizeObserver(render).observe(svg); // also fires once at start
+document.fonts.ready.then(fitLabels);    // the math font loads late; measure again once it has

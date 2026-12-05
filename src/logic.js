@@ -1,0 +1,133 @@
+// Pure math and layout for the Stern-Brocot matrix tree.
+// No DOM access here, so everything is unit-testable and app.js stays thin.
+//
+// A matrix is a flat array [a, b, c, d] meaning [[a, b], [c, d]].
+// Its columns are (right bound, left bound), so the root is the identity and
+// the node's rational is the sum of the two columns: (a + b) / (c + d).
+
+export const IDENTITY = [1, 0, 0, 1];
+
+export function multiply([a, b, c, d], [e, f, g, h]) {
+  return [a * e + b * g, a * f + b * h, c * e + d * g, c * f + d * h];
+}
+
+export const determinant = ([a, b, c, d]) => a * d - b * c;
+
+// Each generator also says where its child is drawn relative to the parent
+// (dx, dy: -1 left / +1 right, -1 up / +1 down). Every inverse points the
+// opposite way from its generator, so the one slot a child never uses (the
+// move that would undo the step it arrived by) always faces its parent.
+export const GENERATORS = [
+  { key: 'L', name: 'L',   matrix: [1, 0, 1, 1],   inverse: false, dx: -1, dy:  1 },
+  { key: 'R', name: 'R',   matrix: [1, 1, 0, 1],   inverse: false, dx:  1, dy:  1 },
+  { key: 'l', name: 'L⁻¹', matrix: [1, 0, -1, 1],  inverse: true,  dx:  1, dy: -1 },
+  { key: 'r', name: 'R⁻¹', matrix: [1, -1, 0, 1],  inverse: true,  dx: -1, dy: -1 },
+];
+
+// INVERSE_OF[i] is the index of the generator that undoes generator i.
+export const INVERSE_OF = [2, 3, 0, 1];
+
+// The rational a node stands for, as {p, q} with q >= 0 (so 1/0 is infinity).
+export function value([a, b, c, d]) {
+  let p = a + b;
+  let q = c + d;
+  if (q < 0 || (q === 0 && p < 0)) { p = -p; q = -q; }
+  return { p, q };
+}
+
+// export function formatValue(matrix) {
+//   const { p, q } = value(matrix);
+//   return `${p}/${q}`;
+// }
+
+// export function formatMatrix([a, b, c, d]) {
+//   return `[${a} ${b}; ${c} ${d}]`;
+// }
+
+// Every path of up to maxDepth moves from the root, never undoing the previous
+// move. Depth counts moves in either direction. With maxDepth 3 that is
+// 1 + 4 + 12 + 36 = 53 nodes. Nodes come parents-first.
+export function buildTree({ maxDepth = 3 } = {}) {
+  const root = { id: 'e', word: [], matrix: IDENTITY, depth: 0, parentId: null, via: null };
+  const nodes = [root];
+  const edges = [];
+
+  const grow = (node) => {
+    if (node.depth >= maxDepth) return;
+    GENERATORS.forEach((g, i) => {
+      if (node.via !== null && i === INVERSE_OF[node.via]) return;
+      const word = [...node.word, g.key];
+      const child = {
+        id: word.join(''),
+        word,
+        matrix: multiply(node.matrix, g.matrix),
+        depth: node.depth + 1,
+        parentId: node.id,
+        via: i,
+      };
+      nodes.push(child);
+      edges.push({ from: node.id, to: child.id, via: i });
+      grow(child);
+    });
+  };
+
+  grow(root);
+  return { nodes, edges };
+}
+
+// Divides the space into thirds: the root fills the middle third in each direction.
+// Each step halves the size and meets the parent corner to corner, so the centres move
+// at most 0.75 + 0.375 + ... = 1.5 root widths from the middle. At infinite depth that is
+// exactly the edge of the space, so the margin fits every descendant. The aspect ratio
+// is whatever the space's is.
+export function layoutTree({ nodes, edges }, { width, height }) {
+  const byId = new Map();
+  for (const n of nodes) {
+    const w = width / 3 / 2 ** n.depth;
+    const h = height / 3 / 2 ** n.depth;
+    if (n.parentId === null) {
+      byId.set(n.id, { ...n, x: 0, y: 0, w, h });
+    } else {
+      const p = byId.get(n.parentId);
+      const g = GENERATORS[n.via];
+      byId.set(n.id, {
+        ...n, w, h,
+        x: p.x + g.dx * (p.w + w) / 2,
+        y: p.y + g.dy * (p.h + h) / 2,
+      });
+    }
+  }
+  return { nodes: [...byId.values()], edges, byId };
+}
+
+// The corner of `node` that the child reached by generator index `via` touches.
+export function cornerOf(node, via) {
+  const g = GENERATORS[via];
+  return { x: node.x + g.dx * node.w / 2, y: node.y + g.dy * node.h / 2 };
+}
+
+// The partial quotients [a0; a1, a2, ...] of the node's value, read off node.word.
+//
+// With R: x -> x + 1 and L: x -> 1 / (1 + 1/x), a run of a Rs adds a and a run of
+// a Ls contributes a to the next level down, so a word is a continued fraction:
+//   R^a0 L^a1 R^a2 ...  ->  [a0; a1, a2, ...], with the last term raised by 1
+// (the innermost map is applied to the root's value, 1). A word that starts with L
+// has a0 = 0. The inverses L⁻¹ and R⁻¹ ('l' and 'r') count as negative exponents,
+// so partial quotients can be zero or negative. The root's empty word gives [1].
+export function continuedFractionTerms(word) {
+  if (word.length === 0) return [1];
+
+  const runs = [];
+  for (const key of word) {
+    const family = key.toUpperCase();          // L and l share a family, R and r too
+    const sign = key === family ? 1 : -1;
+    const last = runs[runs.length - 1];
+    if (last && last.family === family) last.exponent += sign;
+    else runs.push({ family, exponent: sign });
+  }
+
+  const terms = runs.map((run) => run.exponent);
+  if (runs[0].family === 'L') terms.unshift(0);
+  terms[terms.length - 1] += 1;
+  return terms;
+}
