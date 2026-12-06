@@ -5,8 +5,10 @@ import { buildTree, layoutTree } from './logic.js';
 import {
   matrixLabel,
   rationalLabel,
+  dyadicRationalLabel,
   continuedFractionShorthandLabel,
   continuedFractionLabel,
+  christoffelWordLabel,
 } from './labels.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -19,8 +21,10 @@ const BASE_FONT_SIZE = 100; // only used for measuring; the result doesn't depen
 const VIEWS = [
   { name: 'Matrices', label: matrixLabel },
   { name: 'Rationals', label: rationalLabel },
+  { name: 'Dyadic rationals', label: dyadicRationalLabel },
   { name: 'Continued fractions', label: continuedFractionShorthandLabel },
   { name: 'Nested continued fractions', label: continuedFractionLabel },
+  { name: 'Christoffel words', label: christoffelWordLabel },
 ];
 
 // ---------- state ----------

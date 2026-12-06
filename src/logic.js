@@ -131,3 +131,79 @@ export function continuedFractionTerms(word) {
   terms[terms.length - 1] += 1;
   return terms;
 }
+
+// Minkowski's ?(x) maps the Stern-Brocot tree onto the dyadic rationals: the mediant goes to
+// the average of its bounds, so ?(1/2) = 1/2, ?(2/3) = 3/4, ?(2) = 2. That is the surreal
+// number tree: a node's path, with R as + and L as −, is its sign expansion after the
+// leading +. The root 1/1 is the surreal 1, and the tree below it is the surreal tree below 1.
+// Extended by ?(x + 1) = ?(x) + 1, which also gives negatives: ?(−1/2) = −1/2.
+//
+// Returns the node's value as n / 2^k in lowest terms, or { infinity: ±1 } when it is p/0.
+export function dyadicValue([a, b, c, d]) {
+  let p = a + b;
+  let q = c + d;
+  if (q === 0) return { infinity: p < 0 ? -1 : 1 };
+  if (q < 0) { p = -p; q = -q; }
+
+  const whole = Math.floor(p / q);
+  let num = p - whole * q; // 0 <= num < q
+  let den = q;
+
+  // Partial quotients [a1, a2, ...] of the fractional part, by Euclid's algorithm.
+  const terms = [];
+  while (num > 0) {
+    const t = Math.floor(den / num);
+    terms.push(t);
+    [den, num] = [num, den - t * num];
+  }
+
+  // ?(fraction) = 2 * sum of (-1)^(i+1) / 2^(a1 + ... + ai), over the common denominator 2^(s-1).
+  let s = 0;
+  const partialSums = terms.map((t) => (s += t));
+  let n = 0;
+  partialSums.forEach((si, i) => { n += (i % 2 === 0 ? 1 : -1) * 2 ** (s - si); });
+  const k = terms.length === 0 ? 0 : s - 1;
+
+  // Already in lowest terms: the last partial quotient is at least 2, so n is odd when k > 0.
+  return { n: n + whole * 2 ** k, k };
+}
+
+// Christoffel word of the pair (u, v) = (a + b, c + d), as { letter, negative } pairs,
+// plus the index where its standard factorization splits it into two Christoffel words.
+// 'x' is a horizontal step and 'y' a vertical one; a negative letter steps left or down.
+// The word traces the lattice path from (0, 0) to (u, v) that stays weakly below the
+// straight line between them and as close to it as possible.
+export function christoffelWord(u, v) {
+  const n = Math.abs(u);
+  const m = Math.abs(v);
+
+  // Lower word of (n, m): take a y step whenever that still stays below the line.
+  // The factorization splits at the one path point closest to the line,
+  // where m*i - n*j = 1.
+  let i = 0;
+  let j = 0;
+  const word = [];
+  let split = null;
+  while (i < n || j < m) {
+    if (j < m && (i === n || n * (j + 1) <= m * i)) {
+      word.push('y');
+      j += 1;
+    } else {
+      word.push('x');
+      i += 1;
+    }
+    if (m * i - n * j === 1) split = word.length;
+  }
+
+  // Below the line means smaller y, so a negative v runs the path in reverse.
+  if (v < 0) {
+    word.reverse();
+    if (split !== null) split = word.length - split;
+  }
+
+  const letters = word.map((letter) => ({
+    letter,
+    negative: letter === 'x' ? u < 0 : v < 0,
+  }));
+  return { letters, split };
+}

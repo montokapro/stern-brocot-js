@@ -79,3 +79,23 @@ it('keeps every box strictly inside the space', () => {
     expect(Math.abs(n.y) + n.h / 2).toBeLessThan(900 / 2);
   }
 });
+
+const dy = (id) => dyadicValue(find(id).matrix);
+expect(dy('e')).toEqual({ n: 1, k: 0 });
+expect(dy('L')).toEqual({ n: 1, k: 1 });
+expect(dy('LR')).toEqual({ n: 3, k: 2 });
+expect(dy('RL')).toEqual({ n: 3, k: 1 });
+expect(dy('LrL')).toEqual({ n: -1, k: 0 });
+expect(dy('l')).toEqual({ infinity: 1 });
+
+expect(christoffelWord(2, 3).letters.map((l) => l.letter).join('')).toBe('xyxyy');
+expect(christoffelWord(2, 3).split).toBe(2);
+expect(christoffelWord(1, 1)).toEqual({
+  letters: [{ letter: 'x', negative: false }, { letter: 'y', negative: false }],
+  split: 1,
+});
+expect(christoffelWord(1, 0).split).toBeNull();
+expect(christoffelWord(1, -1).letters).toEqual([
+  { letter: 'y', negative: true },
+  { letter: 'x', negative: false },
+]);
