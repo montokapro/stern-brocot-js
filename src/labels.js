@@ -130,43 +130,9 @@ export function dyadicRationalExplanation(node) {
 
 // ---------- continued fractions ----------
 
-// A word's runs: consecutive letters of one family (L and l, or R and r), each with a
-// signed exponent.
-function runsOf(word) {
-  const runs = [];
-  for (const key of word) {
-    const family = key.toUpperCase();
-    const sign = key === family ? 1 : -1;
-    const last = runs[runs.length - 1];
-    if (last && last.family === family) last.exponent += sign;
-    else runs.push({ family, exponent: sign });
-  }
-  return runs;
-}
-
-// One run as a power of its family letter: L³, or R with exponent −1.
-const runPower = ({ family, exponent }) =>
-  `<msup><mi>${family}</mi>${number(exponent)}</msup>`;
-
-// The terms before the last one has 1 added: 1 + 1 rather than 2.
-function unevaluatedTerms(word) {
-  const terms = continuedFractionTerms(word);
-  const last = terms.length - 1;
-  return terms.map((term, i) => (i === last
-    ? `<mrow>${number(term - 1)}<mo>+</mo><mn>1</mn></mrow>`
-    : number(term)));
-}
-
 // [a0; a1, a2, ...]
 export function continuedFractionShorthandLabel(node) {
   return math(bracketed(continuedFractionTerms(node.word).map(number)));
-}
-
-// The word as runs, then the terms they give: L R⁻¹ L = [0; 1, −1, 1 + 1].
-export function continuedFractionShorthandExplanation(node) {
-  const runs = runsOf(node.word).map(runPower).join('');
-  const terms = bracketed(unevaluatedTerms(node.word));
-  return math(runs ? `<mrow>${runs}<mo>=</mo>${terms}</mrow>` : terms);
 }
 
 // a0 + 1 / (a1 + 1 / (a2 + ...))
@@ -174,9 +140,27 @@ export function continuedFractionLabel(node) {
   return math(nestedFraction(continuedFractionTerms(node.word).map(number)));
 }
 
-// The same nesting with the last term left as e + 1.
+// The continued-fraction explanations are in terms of the center, so they read the same
+// wherever it is. A node's value is M applied as the Möbius map x -> (a x + b) / (c x + d)
+// to y, the value of the moves between the center and the node. The continued fraction of y
+// is that of the node's relative word.
+function mobius(y) {
+  const times = (symbol) => `<mi>${symbol}</mi><mo>\u22C5</mo>${y}`;
+  return fraction(
+    `<mrow>${times('a')}<mo>+</mo><mi>b</mi></mrow>`,
+    `<mrow>${times('c')}<mo>+</mo><mi>d</mi></mrow>`,
+  );
+}
+
+export function continuedFractionShorthandExplanation(node) {
+  const terms = continuedFractionTerms(node.relativeWord).map(number);
+  return math(mobius(bracketed(terms)));
+}
+
 export function continuedFractionExplanation(node) {
-  return math(nestedFraction(unevaluatedTerms(node.word)));
+  const terms = continuedFractionTerms(node.relativeWord).map(number);
+  const y = nestedFraction(terms);
+  return math(mobius(terms.length > 1 ? `<mrow><mo>(</mo>${y}<mo>)</mo></mrow>` : y));
 }
 
 // ---------- Christoffel word ----------

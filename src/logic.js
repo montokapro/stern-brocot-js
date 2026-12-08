@@ -35,15 +35,6 @@ export function value([a, b, c, d]) {
   return { p, q };
 }
 
-// export function formatValue(matrix) {
-//   const { p, q } = value(matrix);
-//   return `${p}/${q}`;
-// }
-
-// export function formatMatrix([a, b, c, d]) {
-//   return `[${a} ${b}; ${c} ${d}]`;
-// }
-
 const INVERSE_KEY = { L: 'l', l: 'L', R: 'r', r: 'R' };
 
 // Appends one move to a word, cancelling it against the last move when they are inverses.
@@ -69,6 +60,7 @@ export function buildTree({ maxDepth = 3, center = [] } = {}) {
   const root = {
     id: wordId(center), word: center, matrix: matrixOfWord(center),
     relative: IDENTITY,
+    relativeWord: [],
     depth: 0, parentId: null, via: null,
   };
   const nodes = [root];
@@ -84,6 +76,7 @@ export function buildTree({ maxDepth = 3, center = [] } = {}) {
         word,
         matrix: multiply(node.matrix, g.matrix),
         relative: multiply(node.relative, g.matrix),
+	relativeWord: [...node.relativeWord, g.key],
         depth: node.depth + 1,
         parentId: node.id,
         via: i,
