@@ -1,13 +1,14 @@
-// Pure string builders for node labels. No DOM access, so they are unit-testable.
-//
-// Each number is its own MathML <math> element, so the minus sign and digits come
-// from the math font. The 2D layout (matrix columns, fraction bar) is plain HTML
-// and CSS in index.html, where each term is right-aligned by the browser. MathML
-// cannot do that in Chrome: it ignores text-align and columnalign on table cells.
+// Pure string builders for node labels and their explanations. No DOM access, so they are
+// unit-testable. Everything is MathML; app.js drops it into the page.
 
 import { continuedFractionTerms, christoffelWord, dyadicValue } from './logic.js';
 
 const MINUS = '\u2212';
+
+// ---------- building blocks ----------
+
+const math = (inner) => `<math>${inner}</math>`;
+const fraction = (top, bottom) => `<mfrac>${top}${bottom}</mfrac>`;
 
 // A number as MathML, with a real minus sign for negatives.
 function number(v) {
@@ -16,20 +17,98 @@ function number(v) {
     : `<mn>${v}</mn>`;
 }
 
-const math = (inner) => `<math>${inner}</math>`;
+// A small symbolic expression written as space-separated tokens: 'a + 2 b' or 'd - c'.
+function expression(text) {
+  const tokens = text.split(' ').map((token) => {
+    if (token === '+') return '<mo>+</mo>';
+    if (token === '-') return `<mo>${MINUS}</mo>`;
+    return /^\d+$/.test(token) ? `<mn>${token}</mn>` : `<mi>${token}</mi>`;
+  });
+  return `<mrow>${tokens.join('')}</mrow>`;
+}
 
-// [a b; c d] as a bracketed 2 x 2 table.
-export function matrixLabel(node) {
-  const [a, b, c, d] = node.matrix;
-  const row = (x, y) => `<mtr><mtd>${number(x)}</mtd><mtd>${number(y)}</mtd></mtr>`;
+// [a b; c d] as a bracketed 2 x 2 table, from four MathML entries.
+function matrixTable([a, b, c, d]) {
+  const row = (x, y) => `<mtr><mtd>${x}</mtd><mtd>${y}</mtd></mtr>`;
   return math(`<mrow><mo>[</mo><mtable>${row(a, b)}${row(c, d)}</mtable><mo>]</mo></mrow>`);
 }
 
-// The node's rational as a stacked fraction.
+// [first; second, third, ...] from MathML items.
+function bracketed([first, ...rest]) {
+  const tail = rest.map((item, i) => `<mo>${i === 0 ? ';' : ','}</mo>${item}`).join('');
+  return `<mrow><mo>[</mo>${first}${tail}<mo>]</mo></mrow>`;
+}
+
+// first + 1 / (second + 1 / (third + ...)), as nested fractions of MathML items.
+function nestedFraction([first, ...rest]) {
+  if (rest.length === 0) return first;
+  return `<mrow>${first}<mo>+</mo><mfrac><mn>1</mn>${nestedFraction(rest)}</mfrac></mrow>`;
+}
+
+// ---------- explanations ----------
+// In an explanation, a, b, c, d are always the entries of the CENTER, M = [a b; c d], at every
+// depth. A node's matrix is M·G, where G = node.relative is the product of the moves from the
+// center to it, so every entry is an integer combination of the center's entries.
+
+// Integer coefficients on symbols as a token string: [2, -1] on [a, b] is '2 a - b'.
+// Positive terms come first, so entries read 'b - a' and not '- a + b'.
+function combination(coefficients, symbols) {
+  const order = coefficients
+    .map((_, i) => i)
+    .sort((i, j) => Number(coefficients[i] < 0) - Number(coefficients[j] < 0));
+  const tokens = [];
+  for (const i of order) {
+    const coefficient = coefficients[i];
+    if (coefficient !== 0) {
+      if (tokens.length > 0) tokens.push(coefficient < 0 ? '-' : '+');
+      else if (coefficient < 0) tokens.push('-');
+      if (Math.abs(coefficient) !== 1) tokens.push(String(Math.abs(coefficient)));
+      tokens.push(symbols[i]);
+    }
+  }
+  return tokens.length > 0 ? tokens.join(' ') : '0';
+}
+
+// The node's (p, q) = M·G·(1, 1): its column sums, in the center's entries.
+function valueExpressions(node) {
+  const [g11, g12, g21, g22] = node.relative;
+  const s = g11 + g12;
+  const t = g21 + g22;
+  return [
+    expression(combination([s, t], ['a', 'b'])),
+    expression(combination([s, t], ['c', 'd'])),
+  ];
+}
+
+// ---------- matrix ----------
+
+export function matrixLabel(node) {
+  return matrixTable(node.matrix.map(number));
+}
+
+// M·G entry by entry: the top row mixes a and b, the bottom row c and d.
+export function matrixExplanation(node) {
+  const [g11, g12, g21, g22] = node.relative;
+  return matrixTable([
+    combination([g11, g21], ['a', 'b']), combination([g12, g22], ['a', 'b']),
+    combination([g11, g21], ['c', 'd']), combination([g12, g22], ['c', 'd']),
+  ].map(expression));
+}
+
+// ---------- rational ----------
+
+// The node's rational as a stacked fraction: the sum of the two columns, top over bottom.
 export function rationalLabel(node) {
   const [a, b, c, d] = node.matrix;
-  return math(`<mfrac>${number(a + b)}${number(c + d)}</mfrac>`);
+  return math(fraction(number(a + b), number(c + d)));
 }
+
+export function rationalExplanation(node) {
+  const [top, bottom] = valueExpressions(node);
+  return math(fraction(top, bottom));
+}
+
+// ---------- dyadic rational ----------
 
 // The node's dyadic rational, labelled the way the surreal tree does it: an integer,
 // or n over 2^k in lowest terms.
@@ -40,27 +119,67 @@ export function dyadicRationalLabel(node) {
     return math(`<mrow>${sign}<mi>\u221E</mi></mrow>`);
   }
   const { n, k } = dyadic;
-  return math(k === 0 ? number(n) : `<mfrac>${number(n)}<mn>${2 ** k}</mn></mfrac>`);
+  return math(k === 0 ? number(n) : fraction(number(n), `<mn>${2 ** k}</mn>`));
+}
+
+// ?(p/q), with p and q written in the center's entries.
+export function dyadicRationalExplanation(node) {
+  const [top, bottom] = valueExpressions(node);
+  return math(`<mrow><mi>?</mi><mo>(</mo>${fraction(top, bottom)}<mo>)</mo></mrow>`);
+}
+
+// ---------- continued fractions ----------
+
+// A word's runs: consecutive letters of one family (L and l, or R and r), each with a
+// signed exponent.
+function runsOf(word) {
+  const runs = [];
+  for (const key of word) {
+    const family = key.toUpperCase();
+    const sign = key === family ? 1 : -1;
+    const last = runs[runs.length - 1];
+    if (last && last.family === family) last.exponent += sign;
+    else runs.push({ family, exponent: sign });
+  }
+  return runs;
+}
+
+// One run as a power of its family letter: L³, or R with exponent −1.
+const runPower = ({ family, exponent }) =>
+  `<msup><mi>${family}</mi>${number(exponent)}</msup>`;
+
+// The terms before the last one has 1 added: 1 + 1 rather than 2.
+function unevaluatedTerms(word) {
+  const terms = continuedFractionTerms(word);
+  const last = terms.length - 1;
+  return terms.map((term, i) => (i === last
+    ? `<mrow>${number(term - 1)}<mo>+</mo><mn>1</mn></mrow>`
+    : number(term)));
 }
 
 // [a0; a1, a2, ...]
 export function continuedFractionShorthandLabel(node) {
-  const [first, ...rest] = continuedFractionTerms(node.word);
-  const tail = rest
-    .map((t, i) => `<mo>${i === 0 ? ';' : ','}</mo>${number(t)}`)
-    .join('');
-  return math(`<mrow><mo>[</mo>${number(first)}${tail}<mo>]</mo></mrow>`);
+  return math(bracketed(continuedFractionTerms(node.word).map(number)));
 }
 
-// a0 + 1 / (a1 + 1 / (a2 + ...)), as nested fractions.
-function nestedFraction([first, ...rest]) {
-  if (rest.length === 0) return number(first);
-  return `<mrow>${number(first)}<mo>+</mo><mfrac><mn>1</mn>${nestedFraction(rest)}</mfrac></mrow>`;
+// The word as runs, then the terms they give: L R⁻¹ L = [0; 1, −1, 1 + 1].
+export function continuedFractionShorthandExplanation(node) {
+  const runs = runsOf(node.word).map(runPower).join('');
+  const terms = bracketed(unevaluatedTerms(node.word));
+  return math(runs ? `<mrow>${runs}<mo>=</mo>${terms}</mrow>` : terms);
 }
 
+// a0 + 1 / (a1 + 1 / (a2 + ...))
 export function continuedFractionLabel(node) {
-  return math(nestedFraction(continuedFractionTerms(node.word)));
+  return math(nestedFraction(continuedFractionTerms(node.word).map(number)));
 }
+
+// The same nesting with the last term left as e + 1.
+export function continuedFractionExplanation(node) {
+  return math(nestedFraction(unevaluatedTerms(node.word)));
+}
+
+// ---------- Christoffel word ----------
 
 // One letter, with a bar over it when negative: x̄ for x⁻¹.
 function christoffelLetter({ letter, negative }) {
@@ -76,4 +195,10 @@ export function christoffelWordLabel(node) {
   const factors = split === null ? [letters] : [letters.slice(0, split), letters.slice(split)];
   const words = factors.map((word) => `<mrow>${word.map(christoffelLetter).join('')}</mrow>`);
   return math(`<mrow>${words.join('<mtext>\u00A0</mtext>')}</mrow>`);
+}
+
+// w(u, v) with the pair (u, v) = (p, q) written in the center's entries.
+export function christoffelWordExplanation(node) {
+  const [u, v] = valueExpressions(node);
+  return math(`<mrow><mi>w</mi><mo>(</mo>${u}<mo>,</mo>${v}<mo>)</mo></mrow>`);
 }

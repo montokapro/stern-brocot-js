@@ -4,16 +4,16 @@
 import {
   buildTree,
   extend,
-  layoutTree
+  layoutTree,
 } from './logic.js';
 
 import {
-  matrixLabel,
-  rationalLabel,
-  dyadicRationalLabel,
-  continuedFractionShorthandLabel,
-  continuedFractionLabel,
-  christoffelWordLabel,
+  matrixLabel, matrixExplanation,
+  rationalLabel, rationalExplanation,
+  dyadicRationalLabel, dyadicRationalExplanation,
+  continuedFractionShorthandLabel, continuedFractionShorthandExplanation,
+  continuedFractionLabel, continuedFractionExplanation,
+  christoffelWordLabel, christoffelWordExplanation,
 } from './labels.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -22,14 +22,23 @@ const CORNER = 0.08;        // corner radius, as a fraction of a box's shorter s
 const FILL = 0.8;           // fraction of its box a label may occupy
 const BASE_FONT_SIZE = 100; // only used for measuring; the result doesn't depend on it
 
-// A view is a name and a function from a node to MathML. The button cycles through them.
+// A view is a name, a function from a node to MathML, and one that explains that label.
+// The button cycles through the views; holding Space shows the explanation.
 const VIEWS = [
-  { name: 'Matrices', label: matrixLabel },
-  { name: 'Rationals', label: rationalLabel },
-  { name: 'Dyadic rationals', label: dyadicRationalLabel },
-  { name: 'Continued fractions', label: continuedFractionShorthandLabel },
-  { name: 'Nested continued fractions', label: continuedFractionLabel },
-  { name: 'Christoffel words', label: christoffelWordLabel },
+  { name: 'Matrices', label: matrixLabel, explanation: matrixExplanation },
+  { name: 'Rationals', label: rationalLabel, explanation: rationalExplanation },
+  { name: 'Dyadic rationals', label: dyadicRationalLabel, explanation: dyadicRationalExplanation },
+  {
+    name: 'Continued fractions',
+    label: continuedFractionShorthandLabel,
+    explanation: continuedFractionShorthandExplanation,
+  },
+  {
+    name: 'Nested continued fractions',
+    label: continuedFractionLabel,
+    explanation: continuedFractionExplanation,
+  },
+  { name: 'Christoffel words', label: christoffelWordLabel, explanation: christoffelWordExplanation },
 ];
 
 // ---------- state ----------
@@ -38,6 +47,7 @@ let path = [];                                           // the centre's word fr
 let tree = buildTree({ maxDepth: MAX_DEPTH, center: path });
 let nodes = [];                                  // the tree with positions, for the current size
 let viewIndex = 0;
+let explaining = false;                          // true while Space is held
 
 // ---------- scene ----------
 
@@ -92,10 +102,11 @@ function renderBoxes() {
 }
 
 function renderLabels() {
-  const { name, label } = VIEWS[viewIndex];
-  labelLayer.replaceChildren(...nodes.map((n) => mathLabel(n, label(n))));
+  const { name, label, explanation } = VIEWS[viewIndex];
+  const describe = explaining ? explanation : label;
+  labelLayer.replaceChildren(...nodes.map((n) => mathLabel(n, describe(n))));
   fitLabels();
-  viewButton.textContent = `View: ${name}`;
+  viewButton.textContent = `View: ${name}${explaining ? ' (explained)' : ''}`;
 }
 
 // Lays the tree out in the SVG's own pixels, so the space it divides is exactly
@@ -106,6 +117,12 @@ function render() {
   nodes = layoutTree(tree, { width, height }).nodes;
   svg.setAttribute('viewBox', `${-width / 2} ${-height / 2} ${width} ${height}`);
   renderBoxes();
+  renderLabels();
+}
+
+function setExplaining(value) {
+  if (explaining === value) return; // key repeat while Space is held does nothing
+  explaining = value;
   renderLabels();
 }
 
@@ -125,6 +142,11 @@ const MOVES = { ArrowLeft: 'L', ArrowRight: 'R' };
 const SHIFT_MOVES = { ArrowLeft: 'r', ArrowRight: 'l' };
 
 document.addEventListener('keydown', (event) => {
+  if (event.code === 'Space') {
+    event.preventDefault(); // no page scroll, and a focused View button isn't clicked
+    setExplaining(true);
+    return;
+  }
   const move = (event.shiftKey ? SHIFT_MOVES : MOVES)[event.key];
   if (!move) return;
   event.preventDefault();
@@ -132,3 +154,11 @@ document.addEventListener('keydown', (event) => {
   tree = buildTree({ maxDepth: MAX_DEPTH, center: path });
   render();
 });
+
+document.addEventListener('keyup', (event) => {
+  if (event.code !== 'Space') return;
+  event.preventDefault();
+  setExplaining(false);
+});
+
+window.addEventListener('blur', () => setExplaining(false)); // no keyup if the window loses focus
