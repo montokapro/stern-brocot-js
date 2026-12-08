@@ -62,27 +62,18 @@ export function continuedFractionLabel(node) {
   return math(nestedFraction(continuedFractionTerms(node.word)));
 }
 
-// One factor of the word as a 2-row table. Each column holds its letter on the row for its
-// sign; the other row holds an invisible letter, so an all-negative word still sits on the
-// bottom row and a mixed word keeps its columns lined up.
-function christoffelTable(letters) {
-  const cell = (letter, shown) => `<mtd>${shown
-    ? `<mi>${letter}</mi>`
-    : `<mphantom><mi>${letter}</mi></mphantom>`}</mtd>`;
-  const top = letters.map(({ letter, negative }) => cell(letter, !negative)).join('');
-  const bottom = letters.map(({ letter, negative }) => cell(letter, negative)).join('');
-  return `<mtable><mtr>${top}</mtr><mtr>${bottom}</mtr></mtable>`;
+// One letter, with a bar over it when negative: x̄ for x⁻¹.
+function christoffelLetter({ letter, negative }) {
+  return negative
+    ? `<mover accent="true"><mi>${letter}</mi><mo>\u00AF</mo></mover>`
+    : `<mi>${letter}</mi>`;
 }
 
-// The node's Christoffel word. The `|` is stretchy, so it spans both rows like the
-// brackets in the matrix label.
+// The node's Christoffel word on one row, its two factors separated by a space.
 export function christoffelWordLabel(node) {
   const [a, b, c, d] = node.matrix;
   const { letters, split } = christoffelWord(a + b, c + d);
-  if (split === null) return math(christoffelTable(letters));
-  return math('<mrow>'
-    + christoffelTable(letters.slice(0, split))
-    + '<mo>|</mo>'
-    + christoffelTable(letters.slice(split))
-    + '</mrow>');
+  const factors = split === null ? [letters] : [letters.slice(0, split), letters.slice(split)];
+  const words = factors.map((word) => `<mrow>${word.map(christoffelLetter).join('')}</mrow>`);
+  return math(`<mrow>${words.join('<mtext>\u00A0</mtext>')}</mrow>`);
 }

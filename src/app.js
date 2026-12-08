@@ -1,7 +1,12 @@
 // Rendering. The math and geometry come from logic.js and labels.js;
 // this file only turns them into SVG.
 
-import { buildTree, layoutTree } from './logic.js';
+import {
+  buildTree,
+  extend,
+  layoutTree
+} from './logic.js';
+
 import {
   matrixLabel,
   rationalLabel,
@@ -29,7 +34,8 @@ const VIEWS = [
 
 // ---------- state ----------
 
-const tree = buildTree({ maxDepth: MAX_DEPTH }); // structure only; independent of size
+let path = [];                                           // the centre's word from the identity
+let tree = buildTree({ maxDepth: MAX_DEPTH, center: path });
 let nodes = [];                                  // the tree with positions, for the current size
 let viewIndex = 0;
 
@@ -112,3 +118,17 @@ viewButton.addEventListener('click', () => {
 
 new ResizeObserver(render).observe(svg); // also fires once at start
 document.fonts.ready.then(fitLabels);    // the math font loads late; measure again once it has
+
+// Each key moves toward the neighbouring box in that direction. L and R are drawn below
+// the centre; their inverses are drawn above, with R⁻¹ up-left and L⁻¹ up-right.
+const MOVES = { ArrowLeft: 'L', ArrowRight: 'R' };
+const SHIFT_MOVES = { ArrowLeft: 'r', ArrowRight: 'l' };
+
+document.addEventListener('keydown', (event) => {
+  const move = (event.shiftKey ? SHIFT_MOVES : MOVES)[event.key];
+  if (!move) return;
+  event.preventDefault();
+  path = extend(path, move);
+  tree = buildTree({ maxDepth: MAX_DEPTH, center: path });
+  render();
+});

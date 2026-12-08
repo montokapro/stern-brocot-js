@@ -99,3 +99,10 @@ expect(christoffelWord(1, -1).letters).toEqual([
   { letter: 'y', negative: true },
   { letter: 'x', negative: false },
 ]);
+
+expect(extend(['R'], 'r')).toEqual([]);                      // moving back cancels
+expect(extend(['R'], 'L')).toEqual(['R', 'L']);
+const moved = buildTree({ maxDepth: 3, center: ['R'] });
+expect(moved.nodes.find((n) => n.id === 'R').matrix).toEqual(R_MATRIX);
+expect(moved.nodes.find((n) => n.id === 'e').matrix).toEqual(IDENTITY); // the way back
+expect(moved.nodes).toHaveLength(53);

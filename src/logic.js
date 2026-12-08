@@ -44,11 +44,30 @@ export function value([a, b, c, d]) {
 //   return `[${a} ${b}; ${c} ${d}]`;
 // }
 
-// Every path of up to maxDepth moves from the root, never undoing the previous
-// move. Depth counts moves in either direction. With maxDepth 3 that is
-// 1 + 4 + 12 + 36 = 53 nodes. Nodes come parents-first.
-export function buildTree({ maxDepth = 3 } = {}) {
-  const root = { id: 'e', word: [], matrix: IDENTITY, depth: 0, parentId: null, via: null };
+const INVERSE_KEY = { L: 'l', l: 'L', R: 'r', r: 'R' };
+
+// Appends one move to a word, cancelling it against the last move when they are inverses.
+export function extend(word, key) {
+  return word[word.length - 1] === INVERSE_KEY[key] ? word.slice(0, -1) : [...word, key];
+}
+
+const wordId = (word) => word.join('') || 'e';
+
+export function matrixOfWord(word) {
+  return word.reduce(
+    (m, key) => multiply(m, GENERATORS.find((g) => g.key === key).matrix),
+    IDENTITY,
+  );
+}
+
+// Every path of up to maxDepth moves from `center` (a word from the identity; default: the
+// identity itself), never undoing the previous move. Depth counts moves from the center.
+// Each node's word and matrix are absolute, so the labels are the same wherever the center is.
+export function buildTree({ maxDepth = 3, center = [] } = {}) {
+  const root = {
+    id: wordId(center), word: center, matrix: matrixOfWord(center),
+    depth: 0, parentId: null, via: null,
+  };
   const nodes = [root];
   const edges = [];
 
@@ -56,9 +75,9 @@ export function buildTree({ maxDepth = 3 } = {}) {
     if (node.depth >= maxDepth) return;
     GENERATORS.forEach((g, i) => {
       if (node.via !== null && i === INVERSE_OF[node.via]) return;
-      const word = [...node.word, g.key];
+      const word = extend(node.word, g.key);
       const child = {
-        id: word.join(''),
+        id: wordId(word),
         word,
         matrix: multiply(node.matrix, g.matrix),
         depth: node.depth + 1,
