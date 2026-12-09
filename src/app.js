@@ -45,7 +45,11 @@ const VIEWS = [
 
 let path = [];                                           // the centre's word from the identity
 let tree = buildTree({ maxDepth: MAX_DEPTH, center: path });
-let nodes = [];                                  // the tree with positions, for the current size
+let nodes = [];                                          // `tree` with positions, for the current size
+
+const explainTree = buildTree({ maxDepth: MAX_DEPTH });
+let explainNodes = [];                                   // `explainTree` with positions
+
 let viewIndex = 0;
 let explaining = false;                          // true while Space is held
 
@@ -103,8 +107,8 @@ function renderBoxes() {
 
 function renderLabels() {
   const { name, label, explanation } = VIEWS[viewIndex];
-  const describe = explaining ? explanation : label;
-  labelLayer.replaceChildren(...nodes.map((n) => mathLabel(n, describe(n))));
+  const [shown, describe] = explaining ? [explainNodes, explanation] : [nodes, label];
+  labelLayer.replaceChildren(...shown.map((n) => mathLabel(n, describe(n))));
   fitLabels();
   viewButton.textContent = `View: ${name}${explaining ? ' (explained)' : ''}`;
 }
@@ -115,6 +119,7 @@ function render() {
   const { width, height } = svg.getBoundingClientRect();
   if (!width || !height) return;
   nodes = layoutTree(tree, { width, height }).nodes;
+  explainNodes = layoutTree(explainTree, { width, height }).nodes;
   svg.setAttribute('viewBox', `${-width / 2} ${-height / 2} ${width} ${height}`);
   renderBoxes();
   renderLabels();
