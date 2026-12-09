@@ -152,15 +152,41 @@ function mobius(y) {
   );
 }
 
-export function continuedFractionShorthandExplanation(node) {
-  const terms = continuedFractionTerms(node.relativeWord).map(number);
-  return math(mobius(bracketed(terms)));
+// A word's runs: consecutive letters of one family (L and l, or R and r), each with a
+// signed exponent. The exponents are the continued fraction's terms.
+function runsOf(word) {
+  const runs = [];
+  for (const key of word) {
+    const family = key.toUpperCase();
+    const sign = key === family ? 1 : -1;
+    const last = runs[runs.length - 1];
+    if (last && last.family === family) last.exponent += sign;
+    else runs.push({ family, exponent: sign });
+  }
+  return runs;
 }
 
+// One run as a power of its letter: L, R², or L⁻¹ (an inverse move is a negative exponent).
+const runPower = ({ family, exponent }) => (exponent === 1
+  ? `<mi>${family}</mi>`
+  : `<msup><mi>${family}</mi>${number(exponent)}</msup>`);
+
+// The path from the center to this node, as runs: R² L R⁻¹. It depends only on
+// node.relativeWord, so it reads the same wherever the center is.
+export function continuedFractionShorthandExplanation(node) {
+  const runs = runsOf(node.relativeWord);
+  if (runs.length === 0) return math('<mi>e</mi>'); // no moves: the center itself
+  return math(`<mrow>${runs.map(runPower).join('<mtext>\u00A0</mtext>')}</mrow>`);
+}
+
+// The same path as nested maps applied to 1, the value of the identity: R²(L(R⁻¹(1))).
+// This is the shape of the nested fraction: R^a adds a, and L^a gives 1 / (a + 1/x).
 export function continuedFractionExplanation(node) {
-  const terms = continuedFractionTerms(node.relativeWord).map(number);
-  const y = nestedFraction(terms);
-  return math(mobius(terms.length > 1 ? `<mrow><mo>(</mo>${y}<mo>)</mo></mrow>` : y));
+  const inner = runsOf(node.relativeWord).reduceRight(
+    (acc, run) => `<mrow>${runPower(run)}<mo>(</mo>${acc}<mo>)</mo></mrow>`,
+    '<mn>1</mn>',
+  );
+  return math(inner);
 }
 
 // ---------- Christoffel word ----------
