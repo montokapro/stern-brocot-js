@@ -1,7 +1,12 @@
 // Pure string builders for node labels and their explanations. No DOM access, so they are
 // unit-testable. Everything is MathML; app.js drops it into the page.
 
-import { continuedFractionTerms, christoffelWord, dyadicValue } from './logic.js';
+import {
+  continuedFractionTerms,
+  christoffelWord,
+  dyadicValue,
+  pathTerms
+} from './logic.js';
 
 const MINUS = '\u2212';
 
@@ -140,53 +145,34 @@ export function continuedFractionLabel(node) {
   return math(nestedFraction(continuedFractionTerms(node.word).map(number)));
 }
 
-// The continued-fraction explanations are in terms of the center, so they read the same
-// wherever it is. A node's value is M applied as the Möbius map x -> (a x + b) / (c x + d)
-// to y, the value of the moves between the center and the node. The continued fraction of y
-// is that of the node's relative word.
-function mobius(y) {
-  const times = (symbol) => `<mi>${symbol}</mi><mo>\u22C5</mo>${y}`;
-  return fraction(
-    `<mrow>${times('a')}<mo>+</mo><mi>b</mi></mrow>`,
-    `<mrow>${times('c')}<mo>+</mo><mi>d</mi></mrow>`,
-  );
+const DOT = '<mo>\u22C5</mo>';
+const CENTER = '<mi>P</mi>';       // the center's own path
+const HOLE = '<mi>\u25A1</mi>';
+
+// first + 1 / (second + 1 / (third + ...)), with `tail` added to the last term.
+function tower(terms, tail) {
+  const items = terms.map(number);
+  items[items.length - 1] = `<mrow>${items[items.length - 1]}<mo>+</mo>${tail}</mrow>`;
+  return nestedFraction(items);
 }
 
-// A word's runs: consecutive letters of one family (L and l, or R and r), each with a
-// signed exponent. The exponents are the continued fraction's terms.
-function runsOf(word) {
-  const runs = [];
-  for (const key of word) {
-    const family = key.toUpperCase();
-    const sign = key === family ? 1 : -1;
-    const last = runs[runs.length - 1];
-    if (last && last.family === family) last.exponent += sign;
-    else runs.push({ family, exponent: sign });
-  }
-  return runs;
-}
-
-// One run as a power of its letter: L, R², or L⁻¹ (an inverse move is a negative exponent).
-const runPower = ({ family, exponent }) => (exponent === 1
-  ? `<mi>${family}</mi>`
-  : `<msup><mi>${family}</mi>${number(exponent)}</msup>`);
-
-// The path from the center to this node, as runs: R² L R⁻¹. It depends only on
-// node.relativeWord, so it reads the same wherever the center is.
+// P · [−1; 2]: the center's path followed by the bare path to this node, as a bracketed list.
+// The list has no +1 (that belongs to the label). The center itself has no moves: just P.
 export function continuedFractionShorthandExplanation(node) {
-  const runs = runsOf(node.relativeWord);
-  if (runs.length === 0) return math('<mi>e</mi>'); // no moves: the center itself
-  return math(`<mrow>${runs.map(runPower).join('<mtext>\u00A0</mtext>')}</mrow>`);
+  const terms = pathTerms(node.relativeWord);
+  if (terms.length === 0) return math(CENTER);
+  return math(`<mrow>${CENTER}${DOT}${bracketed(terms.map(number))}</mrow>`);
 }
 
-// The same path as nested maps applied to 1, the value of the identity: R²(L(R⁻¹(1))).
-// This is the shape of the nested fraction: R^a adds a, and L^a gives 1 / (a + 1/x).
+// P[□] · (−1 + 1/(2 + 1)): P with a hole in it, filled by the nested fraction of the path.
+// The tower's final 1 is the root's value, the base the path acts on. The terms are the same
+// numbers as in the bracket form above; the nested form just adds that base.
 export function continuedFractionExplanation(node) {
-  const inner = runsOf(node.relativeWord).reduceRight(
-    (acc, run) => `<mrow>${runPower(run)}<mo>(</mo>${acc}<mo>)</mo></mrow>`,
-    '<mn>1</mn>',
-  );
-  return math(inner);
+  const terms = pathTerms(node.relativeWord);
+  if (terms.length === 0) return math(CENTER);
+  const outer = `<mrow>${CENTER}<mo>[</mo>${HOLE}<mo>]</mo></mrow>`;
+  const inner = `<mrow><mo>(</mo>${tower(terms, '<mn>1</mn>')}<mo>)</mo></mrow>`;
+  return math(`<mrow>${outer}${DOT}${inner}</mrow>`);
 }
 
 // ---------- Christoffel word ----------

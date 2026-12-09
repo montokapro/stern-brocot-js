@@ -106,3 +106,11 @@ const moved = buildTree({ maxDepth: 3, center: ['R'] });
 expect(moved.nodes.find((n) => n.id === 'R').matrix).toEqual(R_MATRIX);
 expect(moved.nodes.find((n) => n.id === 'e').matrix).toEqual(IDENTITY); // the way back
 expect(moved.nodes).toHaveLength(53);
+
+expect(pathTerms([])).toEqual([]);
+expect(pathTerms(['R'])).toEqual([1]);
+expect(pathTerms(['L'])).toEqual([0, 1]);
+expect(pathTerms(['l'])).toEqual([0, -1]);
+expect(pathTerms(['r', 'L', 'L'])).toEqual([-1, 2]);
+expect(continuedFractionTerms(['L', 'R'])).toEqual([0, 1, 2]); // 2/3
+expect(continuedFractionTerms([])).toEqual([1]);

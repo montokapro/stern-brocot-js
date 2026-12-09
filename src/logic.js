@@ -122,17 +122,11 @@ export function cornerOf(node, via) {
   return { x: node.x + g.dx * node.w / 2, y: node.y + g.dy * node.h / 2 };
 }
 
-// The partial quotients [a0; a1, a2, ...] of the node's value, read off node.word.
-//
-// With R: x -> x + 1 and L: x -> 1 / (1 + 1/x), a run of a Rs adds a and a run of
-// a Ls contributes a to the next level down, so a word is a continued fraction:
-//   R^a0 L^a1 R^a2 ...  ->  [a0; a1, a2, ...], with the last term raised by 1
-// (the innermost map is applied to the root's value, 1). A word that starts with L
-// has a0 = 0. The inverses L⁻¹ and R⁻¹ ('l' and 'r') count as negative exponents,
-// so partial quotients can be zero or negative. The root's empty word gives [1].
-export function continuedFractionTerms(word) {
-  if (word.length === 0) return [1];
-
+// The path as the terms of a continued fraction, before it is applied to the root's value:
+// the signed exponents of its runs (R-runs at even positions, L-runs at odd ones), with a
+// leading 0 when the path starts with L, so R⁻¹ L L is [-1; 2] and L is [0; 1]. The inverses
+// L⁻¹ and R⁻¹ ('l' and 'r') count as negative exponents. The empty path has no terms.
+export function pathTerms(word) {
   const runs = [];
   for (const key of word) {
     const family = key.toUpperCase();          // L and l share a family, R and r too
@@ -141,9 +135,17 @@ export function continuedFractionTerms(word) {
     if (last && last.family === family) last.exponent += sign;
     else runs.push({ family, exponent: sign });
   }
-
   const terms = runs.map((run) => run.exponent);
-  if (runs[0].family === 'L') terms.unshift(0);
+  if (runs.length > 0 && runs[0].family === 'L') terms.unshift(0);
+  return terms;
+}
+
+// The partial quotients [a0; a1, a2, ...] of the node's value, read off node.word: the
+// path's terms with the last one raised by 1, because the innermost map is applied to the
+// root's value, 1. The root's empty word gives [1].
+export function continuedFractionTerms(word) {
+  const terms = pathTerms(word);
+  if (terms.length === 0) return [1];
   terms[terms.length - 1] += 1;
   return terms;
 }
