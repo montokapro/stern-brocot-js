@@ -26,8 +26,9 @@
            font-family: system-ui, -apple-system, sans-serif; }
 
     header { padding: 10px 16px; border-bottom: 1px solid var(--border); }
-    button { font: inherit; font-size: 13px; color: var(--fg); background: transparent; cursor: pointer;
-             border: 1px solid var(--border); border-radius: 6px; padding: 3px 10px; }
+    button, select { font: inherit; font-size: 13px; color: var(--fg); background: transparent; cursor: pointer;
+		     border: 1px solid var(--border); border-radius: 6px; padding: 3px 10px; }
+    select option { background: var(--bg); color: var(--fg); }
 
     /* the svg always scales to fit the space under the header */
     main { flex: 1; min-height: 0; }
@@ -54,7 +55,7 @@
 </head>
 <body>
   <header>
-    <button id="view">View</button>
+    <select id="view" aria-label="View"></select>
   </header>
 
   <main>

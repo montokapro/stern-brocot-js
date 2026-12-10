@@ -56,7 +56,10 @@ let explaining = false;                          // true while Space is held
 // ---------- scene ----------
 
 const svg = document.getElementById('tree');
-const viewButton = document.getElementById('view');
+
+const viewMenu = document.getElementById('view');
+viewMenu.replaceChildren(...VIEWS.map(({ name }, i) => new Option(name, i)));
+viewMenu.value = viewIndex;
 
 function svgEl(tag, attrs = {}) {
   const el = document.createElementNS(SVG_NS, tag);
@@ -110,7 +113,7 @@ function renderLabels() {
   const [shown, describe] = explaining ? [explainNodes, explanation] : [nodes, label];
   labelLayer.replaceChildren(...shown.map((n) => mathLabel(n, describe(n))));
   fitLabels();
-  viewButton.textContent = `View: ${name}${explaining ? ' (explained)' : ''}`;
+  viewMenu.options[viewIndex].text = explaining ? `${name} (explained)` : name;
 }
 
 // Lays the tree out in the SVG's own pixels, so the space it divides is exactly
@@ -133,8 +136,9 @@ function setExplaining(value) {
 
 // ---------- wiring ----------
 
-viewButton.addEventListener('click', () => {
-  viewIndex = (viewIndex + 1) % VIEWS.length;
+viewMenu.addEventListener('change', () => {
+  viewIndex = Number(viewMenu.value);
+  viewMenu.blur(); // give the keyboard back to the tree
   renderLabels();
 });
 
@@ -148,7 +152,7 @@ const SHIFT_MOVES = { ArrowLeft: 'r', ArrowRight: 'l' };
 
 document.addEventListener('keydown', (event) => {
   if (event.code === 'Space') {
-    event.preventDefault(); // no page scroll, and a focused View button isn't clicked
+    event.preventDefault();
     setExplaining(true);
     return;
   }
