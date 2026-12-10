@@ -4,6 +4,10 @@
 // A matrix is a flat array [a, b, c, d] meaning [[a, b], [c, d]].
 // Its columns are (right bound, left bound), so the root is the identity and
 // the node's rational is the sum of the two columns: (a + b) / (c + d).
+//
+// A path is a string of moves: 'L' and 'R' are the generators, 'l' and 'r' their inverses
+// (R⁻¹ is 'r'). A box on screen is identified by its path from the center, so the box
+// reached by L then R⁻¹ is always 'Lr', wherever the center is.
 
 export const IDENTITY = [1, 0, 0, 1];
 
@@ -13,120 +17,90 @@ export function multiply([a, b, c, d], [e, f, g, h]) {
 
 export const determinant = ([a, b, c, d]) => a * d - b * c;
 
-// Each generator also says where its child is drawn relative to the parent
-// (dx, dy: -1 left / +1 right, -1 up / +1 down). Every inverse points the
-// opposite way from its generator, so the one slot a child never uses (the
-// move that would undo the step it arrived by) always faces its parent.
+// Each generator also says where its box is drawn relative to its parent
+// (dx, dy: -1 left / +1 right, -1 up / +1 down). Every inverse points the opposite way from
+// its generator, so the one slot a box never uses (the move that would undo the step it
+// arrived by) always faces its parent.
 export const GENERATORS = [
-  { key: 'L', name: 'L',   matrix: [1, 0, 1, 1],   inverse: false, dx: -1, dy:  1 },
-  { key: 'R', name: 'R',   matrix: [1, 1, 0, 1],   inverse: false, dx:  1, dy:  1 },
-  { key: 'l', name: 'L⁻¹', matrix: [1, 0, -1, 1],  inverse: true,  dx:  1, dy: -1 },
-  { key: 'r', name: 'R⁻¹', matrix: [1, -1, 0, 1],  inverse: true,  dx: -1, dy: -1 },
+  { key: 'L', matrix: [1, 0, 1, 1],  dx: -1, dy:  1 },
+  { key: 'R', matrix: [1, 1, 0, 1],  dx:  1, dy:  1 },
+  { key: 'l', matrix: [1, 0, -1, 1], dx:  1, dy: -1 },
+  { key: 'r', matrix: [1, -1, 0, 1], dx: -1, dy: -1 },
 ];
 
-// INVERSE_OF[i] is the index of the generator that undoes generator i.
-export const INVERSE_OF = [2, 3, 0, 1];
+const GENERATOR_BY_KEY = Object.fromEntries(GENERATORS.map((g) => [g.key, g]));
 
-// The rational a node stands for, as {p, q} with q >= 0 (so 1/0 is infinity).
-export function value([a, b, c, d]) {
-  let p = a + b;
-  let q = c + d;
-  if (q < 0 || (q === 0 && p < 0)) { p = -p; q = -q; }
-  return { p, q };
+// A move's inverse is the same letter in the other case: L ↔ l, R ↔ r.
+const inverseKey = (key) => (key === key.toUpperCase() ? key.toLowerCase() : key.toUpperCase());
+
+// Appends one move to a path, cancelling it against the last move when they are inverses.
+export function extend(path, key) {
+  return path.endsWith(inverseKey(key)) ? path.slice(0, -1) : path + key;
 }
 
-const INVERSE_KEY = { L: 'l', l: 'L', R: 'r', r: 'R' };
-
-// Appends one move to a word, cancelling it against the last move when they are inverses.
-export function extend(word, key) {
-  return word[word.length - 1] === INVERSE_KEY[key] ? word.slice(0, -1) : [...word, key];
+export function matrixOfPath(path) {
+  return [...path].reduce((m, key) => multiply(m, GENERATOR_BY_KEY[key].matrix), IDENTITY);
 }
 
-const wordId = (word) => word.join('') || 'e';
+// ---------- the three layers ----------
 
-export function matrixOfWord(word) {
-  return word.reduce(
-    (m, key) => multiply(m, GENERATORS.find((g) => g.key === key).matrix),
-    IDENTITY,
-  );
-}
-
-// Every path of up to maxDepth moves from `center` (a word from the identity; default: the
-// identity itself), never undoing the previous move. Depth counts moves from the center.
-// Each node's word and matrix are absolute, so the labels are the same wherever the center is.
-export function buildTree({ maxDepth = 3, center = [] } = {}) {
-  const root = {
-    id: wordId(center),
-    word: center,
-    matrix: matrixOfWord(center),
-    depth: 0,
-    parentId: null,
-    via: null,
-  };
-  const nodes = [root];
-  const edges = [];
-
-  const grow = (node) => {
-    if (node.depth >= maxDepth) return;
-    GENERATORS.forEach((g, i) => {
-      if (node.via !== null && i === INVERSE_OF[node.via]) return;
-      const word = extend(node.word, g.key);
-      const child = {
-        id: wordId(word),
-        word,
-        matrix: multiply(node.matrix, g.matrix),
-        depth: node.depth + 1,
-        parentId: node.id,
-        via: i,
-      };
-      nodes.push(child);
-      edges.push({ from: node.id, to: child.id, via: i });
-      grow(child);
-    });
-  };
-
-  grow(root);
-  return { nodes, edges };
-}
-
-// Divides the space into thirds: the root fills the middle third in each direction.
-// Each step halves the size and meets the parent corner to corner, so the centres move
-// at most 0.75 + 0.375 + ... = 1.5 root widths from the middle. At infinite depth that is
-// exactly the edge of the space, so the margin fits every descendant. The aspect ratio
-// is whatever the space's is.
-export function layoutTree({ nodes, edges }, { width, height }) {
-  const byId = new Map();
-  for (const n of nodes) {
-    const w = width / 3 / 2 ** n.depth;
-    const h = height / 3 / 2 ** n.depth;
-    if (n.parentId === null) {
-      byId.set(n.id, { ...n, x: 0, y: 0, w, h });
-    } else {
-      const p = byId.get(n.parentId);
-      const g = GENERATORS[n.via];
-      byId.set(n.id, {
-        ...n, w, h,
-        x: p.x + g.dx * (p.w + w) / 2,
-        y: p.y + g.dy * (p.h + h) / 2,
-      });
+// 1. Which boxes there are: every path of up to `depth` moves from the center, never undoing
+// the previous move. With depth 3 that is 1 + 4 + 12 + 36 = 53 ids. The id is the path itself;
+// its length is the depth, its prefix is its parent, and its last letter is the move into it.
+export function ids(depth) {
+  const all = [''];
+  const grow = (path) => {
+    if (path.length >= depth) return;
+    for (const { key } of GENERATORS) {
+      if (!path.endsWith(inverseKey(key))) {
+        all.push(path + key);
+        grow(path + key);
+      }
     }
-  }
-  return { nodes: [...byId.values()], edges, byId };
+  };
+  grow('');
+  return all;
 }
 
-// The corner of `node` that the child reached by generator index `via` touches.
-export function cornerOf(node, via) {
-  const g = GENERATORS[via];
-  return { x: node.x + g.dx * node.w / 2, y: node.y + g.dy * node.h / 2 };
+// 2. Where a box goes, from its id and the space alone. The space is divided into thirds: the
+// root fills the middle third in each direction. Each step halves the size and meets the
+// parent corner to corner, so the centres move at most 0.75 + 0.375 + ... = 1.5 root widths
+// from the middle. At infinite depth that is exactly the edge of the space, so the margin fits
+// every descendant. The aspect ratio is whatever the space's is.
+export function geometry(id, { width, height }) {
+  let x = 0;
+  let y = 0;
+  let w = width / 3;
+  let h = height / 3;
+  for (const key of id) {
+    const g = GENERATOR_BY_KEY[key];
+    x += g.dx * (w + w / 2) / 2;
+    y += g.dy * (h + h / 2) / 2;
+    w /= 2;
+    h /= 2;
+  }
+  return { x, y, w, h };
 }
+
+// 3. What a box shows when the center is at path `center`: the center's path followed by the
+// box's id, with cancellations applied, and the matrix of that path. With the identity as the
+// center this is the id itself and the matrix of the moves from the center, which is what
+// the explanations are written in.
+export function resolve(id, center) {
+  let path = center;
+  for (const key of id) path = extend(path, key);
+  return { path, matrix: matrixOfPath(path) };
+}
+
+// ---------- values ----------
 
 // The path as the terms of a continued fraction, before it is applied to the root's value:
 // the signed exponents of its runs (R-runs at even positions, L-runs at odd ones), with a
 // leading 0 when the path starts with L, so R⁻¹ L L is [-1; 2] and L is [0; 1]. The inverses
 // L⁻¹ and R⁻¹ ('l' and 'r') count as negative exponents. The empty path has no terms.
-export function pathTerms(word) {
+export function pathTerms(path) {
   const runs = [];
-  for (const key of word) {
+  for (const key of path) {
     const family = key.toUpperCase();          // L and l share a family, R and r too
     const sign = key === family ? 1 : -1;
     const last = runs[runs.length - 1];
@@ -138,11 +112,14 @@ export function pathTerms(word) {
   return terms;
 }
 
-// The partial quotients [a0; a1, a2, ...] of the node's value, read off node.word: the
-// path's terms with the last one raised by 1, because the innermost map is applied to the
-// root's value, 1. The root's empty word gives [1].
-export function continuedFractionTerms(word) {
-  const terms = pathTerms(word);
+// The partial quotients [a0; a1, a2, ...] of a node's value, read off its path.
+//
+// With R: x -> x + 1 and L: x -> 1 / (1 + 1/x), a run of a Rs adds a and a run of
+// a Ls contributes a to the next level down, so a path is a continued fraction:
+//   R^a0 L^a1 R^a2 ...  ->  [a0; a1, a2, ...], with the last term raised by 1
+// because the innermost map is applied to the root's value, 1. The root's empty path gives [1].
+export function continuedFractionTerms(path) {
+  const terms = pathTerms(path);
   if (terms.length === 0) return [1];
   terms[terms.length - 1] += 1;
   return terms;

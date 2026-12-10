@@ -51,9 +51,9 @@ function nestedFraction([first, ...rest]) {
 }
 
 // ---------- explanations ----------
-// Explanations take nodes from a tree built around the identity (explainNodes in app.js), so
-// node.matrix is G and node.word is the path of moves from the CENTER to the node. In the
-// output, a, b, c, d are the center's entries, and the node's true matrix is M·G.
+// Explanations take nodes resolved against the identity (explainNodes in app.js), so node.matrix
+// is G and node.path is the path of moves from the CENTER to the node. In the output, a, b, c, d
+// are the center's entries, and the node's true matrix is M·G.
 
 // Integer coefficients on symbols as a token string: [2, -1] on [a, b] is '2 a - b'.
 // Positive terms come first, so entries read 'b - a' and not '- a + b'.
@@ -137,12 +137,12 @@ export function dyadicRationalExplanation(node) {
 
 // [a0; a1, a2, ...]
 export function continuedFractionShorthandLabel(node) {
-  return math(bracketed(continuedFractionTerms(node.word).map(number)));
+  return math(bracketed(continuedFractionTerms(node.path).map(number)));
 }
 
 // a0 + 1 / (a1 + 1 / (a2 + ...))
 export function continuedFractionLabel(node) {
-  return math(nestedFraction(continuedFractionTerms(node.word).map(number)));
+  return math(nestedFraction(continuedFractionTerms(node.path).map(number)));
 }
 
 const DOT = '<mo>\u22C5</mo>';
@@ -159,7 +159,7 @@ function tower(terms, tail) {
 // P · [−1; 2]: the center's path followed by the bare path to this node, as a bracketed list.
 // The list has no +1 (that belongs to the label). The center itself has no moves: just P.
 export function continuedFractionShorthandExplanation(node) {
-  const terms = pathTerms(node.word);
+  const terms = pathTerms(node.path);
   if (terms.length === 0) return math(CENTER);
   return math(`<mrow>${CENTER}${DOT}${bracketed(terms.map(number))}</mrow>`);
 }
@@ -168,7 +168,7 @@ export function continuedFractionShorthandExplanation(node) {
 // The tower's final 1 is the root's value, the base the path acts on. The terms are the same
 // numbers as in the bracket form above; the nested form just adds that base.
 export function continuedFractionExplanation(node) {
-  const terms = pathTerms(node.word);
+  const terms = pathTerms(node.path);
   if (terms.length === 0) return math(CENTER);
   const outer = `<mrow>${CENTER}<mo>[</mo>${HOLE}<mo>]</mo></mrow>`;
   const inner = `<mrow><mo>(</mo>${tower(terms, '<mn>1</mn>')}<mo>)</mo></mrow>`;

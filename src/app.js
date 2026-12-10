@@ -1,11 +1,7 @@
 // Rendering. The math and geometry come from logic.js and labels.js;
 // this file only turns them into SVG.
 
-import {
-  buildTree,
-  extend,
-  layoutTree,
-} from './logic.js';
+import { extend, geometry, ids, resolve } from './logic.js';
 
 import {
   matrixLabel, matrixExplanation,
@@ -17,13 +13,13 @@ import {
 } from './labels.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const MAX_DEPTH = 3;
+const DEPTH = 3;
 const CORNER = 0.08;        // corner radius, as a fraction of a box's shorter side
 const FILL = 0.8;           // fraction of its box a label may occupy
 const BASE_FONT_SIZE = 100; // only used for measuring; the result doesn't depend on it
 
 // A view is a name, a function from a node to MathML, and one that explains that label.
-// The button cycles through the views; holding Space shows the explanation.
+// The menu picks the view; holding Space shows the explanation.
 const VIEWS = [
   { name: 'Matrices', label: matrixLabel, explanation: matrixExplanation },
   { name: 'Rationals', label: rationalLabel, explanation: rationalExplanation },
@@ -43,20 +39,22 @@ const VIEWS = [
 
 // ---------- state ----------
 
-let path = [];                                           // the centre's word from the identity
-let tree = buildTree({ maxDepth: MAX_DEPTH, center: path });
-let nodes = [];                                          // `tree` with positions, for the current size
+const boxIds = ids(DEPTH);                                // which boxes there are
+const resolveAll = (center) => new Map(boxIds.map((id) => [id, resolve(id, center)]));
 
-const explainTree = buildTree({ maxDepth: MAX_DEPTH });
-let explainNodes = [];                                   // `explainTree` with positions
+// Explanations don't depend on where the center is, so they are resolved once against the
+// identity and never change when you move.
+const explainNodes = resolveAll('');
 
+let center = '';                    // the center's path from the identity
+let nodes = resolveAll(center);     // what each box shows, for the current center
+let boxes = [];                     // where each box goes, for the current size: { id, x, y, w, h }
 let viewIndex = 0;
-let explaining = false;                          // true while Space is held
+let explaining = false;             // true while Space is held
 
 // ---------- scene ----------
 
 const svg = document.getElementById('tree');
-
 const viewMenu = document.getElementById('view');
 viewMenu.replaceChildren(...VIEWS.map(({ name }, i) => new Option(name, i)));
 viewMenu.value = viewIndex;
@@ -73,24 +71,24 @@ svg.append(boxLayer, labelLayer);
 
 // ---------- labels ----------
 
-// A foreignObject the size of the node, holding one label. One function serves every view.
-function mathLabel(n, markup) {
-  const box = svgEl('foreignObject', {
-    x: n.x - n.w / 2, y: n.y - n.h / 2, width: n.w, height: n.h,
+// A foreignObject the size of the box, holding one label. One function serves every view.
+function mathLabel(box, markup) {
+  const slot = svgEl('foreignObject', {
+    x: box.x - box.w / 2, y: box.y - box.h / 2, width: box.w, height: box.h,
   });
-  box.innerHTML = `<div class="math">${markup}</div>`;
-  return box;
+  slot.innerHTML = `<div class="math">${markup}</div>`;
+  return slot;
 }
 
 // Sets the label's font size so its <math> fills FILL of the box, whatever the label is.
 // It needs the box to be in the document, so call it after appending.
-function fitToBox(box) {
-  const text = box.querySelector('.math');
+function fitToBox(slot) {
+  const text = slot.querySelector('.math');
   text.style.fontSize = `${BASE_FONT_SIZE}px`;
-  const slot = box.getBoundingClientRect();
-  const content = box.querySelector('math').getBoundingClientRect();
+  const room = slot.getBoundingClientRect();
+  const content = slot.querySelector('math').getBoundingClientRect();
   if (!content.width || !content.height) return;
-  const scale = FILL * Math.min(slot.width / content.width, slot.height / content.height);
+  const scale = FILL * Math.min(room.width / content.width, room.height / content.height);
   text.style.fontSize = `${BASE_FONT_SIZE * scale}px`;
 }
 
@@ -101,28 +99,27 @@ function fitLabels() {
 // ---------- rendering ----------
 
 function renderBoxes() {
-  boxLayer.replaceChildren(...nodes.map((n) => svgEl('rect', {
+  boxLayer.replaceChildren(...boxes.map((box) => svgEl('rect', {
     class: 'box',
-    x: n.x - n.w / 2, y: n.y - n.h / 2, width: n.w, height: n.h,
-    rx: Math.min(n.w, n.h) * CORNER,
+    x: box.x - box.w / 2, y: box.y - box.h / 2, width: box.w, height: box.h,
+    rx: Math.min(box.w, box.h) * CORNER,
   })));
 }
 
 function renderLabels() {
   const { name, label, explanation } = VIEWS[viewIndex];
-  const [shown, describe] = explaining ? [explainNodes, explanation] : [nodes, label];
-  labelLayer.replaceChildren(...shown.map((n) => mathLabel(n, describe(n))));
+  const [data, describe] = explaining ? [explainNodes, explanation] : [nodes, label];
+  labelLayer.replaceChildren(...boxes.map((box) => mathLabel(box, describe(data.get(box.id)))));
   fitLabels();
   viewMenu.options[viewIndex].text = explaining ? `${name} (explained)` : name;
 }
 
-// Lays the tree out in the SVG's own pixels, so the space it divides is exactly
-// the space on screen, and redoes it whenever the window changes size.
+// Lays the boxes out in the SVG's own pixels, so the space they divide is exactly the space
+// on screen, and redoes it whenever the window changes size.
 function render() {
   const { width, height } = svg.getBoundingClientRect();
   if (!width || !height) return;
-  nodes = layoutTree(tree, { width, height }).nodes;
-  explainNodes = layoutTree(explainTree, { width, height }).nodes;
+  boxes = boxIds.map((id) => ({ id, ...geometry(id, { width, height }) }));
   svg.setAttribute('viewBox', `${-width / 2} ${-height / 2} ${width} ${height}`);
   renderBoxes();
   renderLabels();
@@ -146,22 +143,22 @@ new ResizeObserver(render).observe(svg); // also fires once at start
 document.fonts.ready.then(fitLabels);    // the math font loads late; measure again once it has
 
 // Each key moves toward the neighbouring box in that direction. L and R are drawn below
-// the centre; their inverses are drawn above, with R⁻¹ up-left and L⁻¹ up-right.
+// the center; their inverses are drawn above, with R⁻¹ up-left and L⁻¹ up-right.
 const MOVES = { ArrowLeft: 'L', ArrowRight: 'R' };
 const SHIFT_MOVES = { ArrowLeft: 'r', ArrowRight: 'l' };
 
 document.addEventListener('keydown', (event) => {
   if (event.code === 'Space') {
-    event.preventDefault();
+    event.preventDefault(); // no page scroll, and a focused menu doesn't open
     setExplaining(true);
     return;
   }
   const move = (event.shiftKey ? SHIFT_MOVES : MOVES)[event.key];
   if (!move) return;
   event.preventDefault();
-  path = extend(path, move);
-  tree = buildTree({ maxDepth: MAX_DEPTH, center: path });
-  render();
+  center = extend(center, move);
+  nodes = resolveAll(center);
+  renderLabels(); // the boxes don't depend on the center, so there is no new layout
 });
 
 document.addEventListener('keyup', (event) => {

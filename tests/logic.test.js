@@ -1,116 +1,417 @@
+// Tests for logic.js, in the order the file reads: matrices, moves, the three layers
+// (ids, geometry, resolve), then the values built on paths.
+
 import { describe, it, expect } from 'vitest';
 import {
-  IDENTITY, GENERATORS, INVERSE_OF, multiply, determinant,
-  buildTree, layoutTree, cornerOf,
+  IDENTITY, GENERATORS, multiply, determinant, extend, matrixOfPath, ids, geometry, resolve,
+  pathTerms, continuedFractionTerms, dyadicValue, christoffelWord,
 } from '../src/logic.js';
 
-const tree = buildTree({ maxDepth: 3 });
-const find = (id) => tree.nodes.find((n) => n.id === id);
+// ---------- fixtures ----------
 
-describe('generators', () => {
-  it('each inverse undoes its generator', () => {
-    GENERATORS.forEach((g, i) => {
-      expect(multiply(g.matrix, GENERATORS[INVERSE_OF[i]].matrix)).toEqual(IDENTITY);
-    });
+const SPACE = { width: 1200, height: 900 };
+const DEPTH = 3;
+const INVERSES = { L: 'l', l: 'L', R: 'r', r: 'R' };
+
+const allIds = ids(DEPTH);
+const nonRoot = allIds.filter((id) => id.length > 0);
+
+const generator = (key) => GENERATORS.find((g) => g.key === key);
+const sums = ([a, b, c, d]) => [a + b, c + d];             // a node's rational as (p, q)
+const toNumber = ({ n, k }) => n / 2 ** k;
+const letters = (u, v) => christoffelWord(u, v).letters.map((l) => l.letter).join('');
+const evaluate = ([first, ...rest]) => (rest.length === 0 ? first : first + 1 / evaluate(rest));
+
+// ---------- matrices ----------
+
+describe('multiply', () => {
+  it('has the identity as a neutral element', () => {
+    const m = [1, 2, 3, 4];
+    expect(multiply(IDENTITY, m)).toEqual(m);
+    expect(multiply(m, IDENTITY)).toEqual(m);
   });
 
-  it('every generator has determinant 1', () => {
-    GENERATORS.forEach((g) => expect(determinant(g.matrix)).toBe(1));
+  it('multiplies row by column', () => {
+    expect(multiply([1, 2, 3, 4], [5, 6, 7, 8])).toEqual([19, 22, 43, 50]);
   });
 });
 
-describe('buildTree', () => {
-  it('has 1, 4, 12 and 36 nodes at depths 0 to 3', () => {
+describe('determinant', () => {
+  it('is ad - bc', () => {
+    expect(determinant(IDENTITY)).toBe(1);
+    expect(determinant([1, 2, 3, 4])).toBe(-2);
+  });
+});
+
+// ---------- moves ----------
+
+describe('GENERATORS', () => {
+  it('are L, R and their inverses, once each', () => {
+    expect(GENERATORS.map((g) => g.key).sort()).toEqual(['L', 'R', 'l', 'r']);
+  });
+
+  it('all have determinant 1', () => {
+    for (const g of GENERATORS) expect(determinant(g.matrix)).toBe(1);
+  });
+
+  it.each(['L', 'R', 'l', 'r'])('%s and its inverse cancel in either order', (key) => {
+    const m = generator(key).matrix;
+    const inverse = generator(INVERSES[key]).matrix;
+    expect(multiply(m, inverse)).toEqual(IDENTITY);
+    expect(multiply(inverse, m)).toEqual(IDENTITY);
+  });
+
+  it.each(['L', 'R'])('draws %s and its inverse in opposite directions', (key) => {
+    const g = generator(key);
+    const inverse = generator(INVERSES[key]);
+    expect([inverse.dx, inverse.dy]).toEqual([-g.dx, -g.dy]);
+  });
+});
+
+describe('extend', () => {
+  it('appends a move', () => {
+    expect(extend('', 'L')).toBe('L');
+    expect(extend('R', 'L')).toBe('RL');
+    expect(extend('R', 'R')).toBe('RR');
+  });
+
+  it('cancels a move against its inverse', () => {
+    expect(extend('R', 'r')).toBe('');
+    expect(extend('Lr', 'R')).toBe('L');
+  });
+});
+
+describe('matrixOfPath', () => {
+  it('gives the identity for the empty path', () => {
+    expect(matrixOfPath('')).toEqual(IDENTITY);
+  });
+
+  it('gives the generator for a single move', () => {
+    for (const { key, matrix } of GENERATORS) expect(matrixOfPath(key)).toEqual(matrix);
+  });
+
+  it('multiplies the moves in order', () => {
+    expect(matrixOfPath('LR')).toEqual([1, 1, 1, 2]);
+    expect(matrixOfPath('RL')).toEqual([2, 1, 1, 1]);
+    expect(matrixOfPath('LRl')).toEqual(multiply(matrixOfPath('LR'), matrixOfPath('l')));
+  });
+
+  it('gives the identity for a move followed by its inverse', () => {
+    expect(matrixOfPath('Rr')).toEqual(IDENTITY);
+    expect(matrixOfPath('lL')).toEqual(IDENTITY);
+  });
+
+  it('has determinant 1 for every box', () => {
+    for (const id of allIds) expect(determinant(matrixOfPath(id))).toBe(1);
+  });
+
+  it('reaches six matrices by two paths each, by the braid relations', () => {
+    // L R⁻¹ L = R⁻¹ L R⁻¹ and R L⁻¹ R = L⁻¹ R L⁻¹, and their consequences
+    const byMatrix = new Map();
+    for (const id of allIds) {
+      const key = matrixOfPath(id).join(',');
+      byMatrix.set(key, [...(byMatrix.get(key) ?? []), id]);
+    }
+    const groups = [...byMatrix.values()].filter((g) => g.length > 1).map((g) => g.sort());
+    expect(groups).toHaveLength(6);
+    groups.forEach((g) => expect(g).toHaveLength(2));
+    expect(groups).toContainEqual(['LrL', 'rLr']);
+    expect(groups).toContainEqual(['RlR', 'lRl']);
+  });
+});
+
+// ---------- layer 1: which boxes there are ----------
+
+describe('ids', () => {
+  it('has 1, 4, 12 and 36 ids at lengths 0 to 3', () => {
     const counts = [0, 0, 0, 0];
-    tree.nodes.forEach((n) => counts[n.depth]++);
+    allIds.forEach((id) => counts[id.length]++);
     expect(counts).toEqual([1, 4, 12, 36]);
   });
 
-  it('never undoes the previous move', () => {
-    for (const n of tree.nodes) {
-      for (let i = 1; i < n.word.length; i++) {
-        const prev = GENERATORS.findIndex((g) => g.key === n.word[i - 1]);
-        const next = GENERATORS.findIndex((g) => g.key === n.word[i]);
-        expect(next).not.toBe(INVERSE_OF[prev]);
-      }
-    }
+  it('is only the empty path at depth 0, and adds a level for each depth', () => {
+    expect(ids(0)).toEqual(['']);
+    expect(ids(1).sort()).toEqual(['', 'L', 'R', 'l', 'r']);
+    expect(ids(4)).toHaveLength(1 + 4 + 12 + 36 + 108);
   });
 
-  it('keeps determinant 1 everywhere', () => {
-    tree.nodes.forEach((n) => expect(determinant(n.matrix)).toBe(1));
+  it('has no duplicates', () => {
+    expect(new Set(allIds).size).toBe(allIds.length);
+  });
+
+  it('never undoes the previous move', () => {
+    for (const id of allIds) expect(id).not.toMatch(/Ll|lL|Rr|rR/);
+  });
+
+  it('contains the parent of every id', () => {
+    const all = new Set(allIds);
+    for (const id of nonRoot) expect(all.has(id.slice(0, -1))).toBe(true);
   });
 });
 
-describe('layoutTree', () => {
-  const laid = layoutTree(tree, { rootWidth: 400, aspect: 0.72 });
+// ---------- layer 2: where a box goes ----------
 
-  it('halves the size at every step', () => {
-    for (const n of laid.nodes) expect(n.w).toBeCloseTo(400 / 2 ** n.depth);
+describe('geometry', () => {
+  it('puts the root in the middle third', () => {
+    expect(geometry('', SPACE)).toEqual({ x: 0, y: 0, w: 400, h: 300 });
   });
 
-  it('meets each child to its parent at a shared corner', () => {
-    for (const e of laid.edges) {
-      const parent = laid.byId.get(e.from);
-      const child = laid.byId.get(e.to);
-      const g = GENERATORS[e.via];
-      const tip = cornerOf(parent, e.via);
-      expect(tip.x).toBeCloseTo(child.x - g.dx * child.w / 2);
-      expect(tip.y).toBeCloseTo(child.y - g.dy * child.h / 2);
+  it('places a box from the moves in its id', () => {
+    expect(geometry('L', SPACE)).toEqual({ x: -300, y: 225, w: 200, h: 150 });
+    expect(geometry('LR', SPACE)).toEqual({ x: -150, y: 337.5, w: 100, h: 75 });
+  });
+
+  it('halves the size at every step', () => {
+    for (const id of allIds) {
+      const { w, h } = geometry(id, SPACE);
+      expect(w).toBeCloseTo(SPACE.width / 3 / 2 ** id.length);
+      expect(h).toBeCloseTo(SPACE.height / 3 / 2 ** id.length);
+    }
+  });
+
+  it('meets each box to its parent corner to corner', () => {
+    for (const id of nonRoot) {
+      const g = generator(id.slice(-1));
+      const parent = geometry(id.slice(0, -1), SPACE);
+      const child = geometry(id, SPACE);
+      expect(parent.x + g.dx * parent.w / 2).toBeCloseTo(child.x - g.dx * child.w / 2);
+      expect(parent.y + g.dy * parent.h / 2).toBeCloseTo(child.y - g.dy * child.h / 2);
     }
   });
 
   it('never overlaps two boxes', () => {
-    const { nodes } = laid;
-    for (let i = 0; i < nodes.length; i++) {
-      for (let j = i + 1; j < nodes.length; j++) {
-        const a = nodes[i];
-        const b = nodes[j];
+    const boxes = allIds.map((id) => geometry(id, SPACE));
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i];
+        const b = boxes[j];
         const overlapX = (a.w + b.w) / 2 - Math.abs(a.x - b.x);
         const overlapY = (a.h + b.h) / 2 - Math.abs(a.y - b.y);
         expect(overlapX > 1e-9 && overlapY > 1e-9).toBe(false);
       }
     }
   });
+
+  it('keeps every box strictly inside the space, at any depth', () => {
+    for (const id of ids(6)) {
+      const { x, y, w, h } = geometry(id, SPACE);
+      expect(Math.abs(x) + w / 2).toBeLessThan(SPACE.width / 2);
+      expect(Math.abs(y) + h / 2).toBeLessThan(SPACE.height / 2);
+    }
+  });
+
+  it('scales with the space', () => {
+    const doubled = { width: 2 * SPACE.width, height: 2 * SPACE.height };
+    for (const id of allIds) {
+      const small = geometry(id, SPACE);
+      const big = geometry(id, doubled);
+      for (const field of ['x', 'y', 'w', 'h']) expect(big[field]).toBeCloseTo(2 * small[field]);
+    }
+  });
+
+  it('takes horizontal values from the width alone and vertical ones from the height alone', () => {
+    const shorter = { width: SPACE.width, height: 100 };
+    const narrower = { width: 100, height: SPACE.height };
+    for (const id of allIds) {
+      const base = geometry(id, SPACE);
+      expect(geometry(id, shorter).x).toBeCloseTo(base.x);
+      expect(geometry(id, shorter).w).toBeCloseTo(base.w);
+      expect(geometry(id, narrower).y).toBeCloseTo(base.y);
+      expect(geometry(id, narrower).h).toBeCloseTo(base.h);
+    }
+  });
 });
 
-it('keeps every box strictly inside the space', () => {
-  for (const n of laid.nodes) {
-    expect(Math.abs(n.x) + n.w / 2).toBeLessThan(1200 / 2);
-    expect(Math.abs(n.y) + n.h / 2).toBeLessThan(900 / 2);
-  }
+// ---------- layer 3: what a box shows ----------
+
+describe('resolve', () => {
+  it('is the id itself when the center is the identity', () => {
+    for (const id of allIds) {
+      expect(resolve(id, '')).toEqual({ path: id, matrix: matrixOfPath(id) });
+    }
+  });
+
+  it('cancels moves against the center', () => {
+    expect(resolve('r', 'R')).toEqual({ path: '', matrix: IDENTITY });
+    expect(resolve('lR', 'RL').path).toBe('RR');
+  });
+
+  it('appends moves that do not cancel', () => {
+    expect(resolve('LR', 'RL').path).toBe('RLLR');
+    expect(resolve('L', 'R').matrix).toEqual([2, 1, 1, 1]);
+  });
+
+  it("multiplies the center's matrix by the box's, even where moves cancel", () => {
+    const center = 'RL';
+    for (const id of allIds) {
+      expect(resolve(id, center).matrix)
+        .toEqual(multiply(matrixOfPath(center), matrixOfPath(id)));
+    }
+  });
+
+  it('always gives a reduced path', () => {
+    for (const id of allIds) expect(resolve(id, 'RLr').path).not.toMatch(/Ll|lL|Rr|rR/);
+  });
 });
 
-const dy = (id) => dyadicValue(find(id).matrix);
-expect(dy('e')).toEqual({ n: 1, k: 0 });
-expect(dy('L')).toEqual({ n: 1, k: 1 });
-expect(dy('LR')).toEqual({ n: 3, k: 2 });
-expect(dy('RL')).toEqual({ n: 3, k: 1 });
-expect(dy('LrL')).toEqual({ n: -1, k: 0 });
-expect(dy('l')).toEqual({ infinity: 1 });
+// ---------- values ----------
 
-expect(christoffelWord(2, 3).letters.map((l) => l.letter).join('')).toBe('xyxyy');
-expect(christoffelWord(2, 3).split).toBe(2);
-expect(christoffelWord(1, 1)).toEqual({
-  letters: [{ letter: 'x', negative: false }, { letter: 'y', negative: false }],
-  split: 1,
+describe('rationals (the column sums)', () => {
+  it.each([
+    ['', [1, 1]],
+    ['L', [1, 2]],
+    ['R', [2, 1]],
+    ['LR', [2, 3]],
+    ['RL', [3, 2]],
+    ['l', [1, 0]],    // the point at infinity
+    ['r', [0, 1]],
+    ['ll', [1, -1]],  // signs are not normalized
+  ])('the path %j has value %j', (path, expected) => {
+    expect(sums(matrixOfPath(path))).toEqual(expected);
+  });
 });
-expect(christoffelWord(1, 0).split).toBeNull();
-expect(christoffelWord(1, -1).letters).toEqual([
-  { letter: 'y', negative: true },
-  { letter: 'x', negative: false },
-]);
 
-expect(extend(['R'], 'r')).toEqual([]);                      // moving back cancels
-expect(extend(['R'], 'L')).toEqual(['R', 'L']);
-const moved = buildTree({ maxDepth: 3, center: ['R'] });
-expect(moved.nodes.find((n) => n.id === 'R').matrix).toEqual(R_MATRIX);
-expect(moved.nodes.find((n) => n.id === 'e').matrix).toEqual(IDENTITY); // the way back
-expect(moved.nodes).toHaveLength(53);
+describe('pathTerms', () => {
+  it.each([
+    ['', []],
+    ['R', [1]],
+    ['RR', [2]],
+    ['L', [0, 1]],
+    ['LL', [0, 2]],
+    ['RL', [1, 1]],
+    ['LR', [0, 1, 1]],
+    ['r', [-1]],
+    ['l', [0, -1]],
+    ['rLL', [-1, 2]],
+    ['LrL', [0, 1, -1, 1]],
+  ])('the path %j has terms %j', (path, expected) => {
+    expect(pathTerms(path)).toEqual(expected);
+  });
+});
 
-expect(pathTerms([])).toEqual([]);
-expect(pathTerms(['R'])).toEqual([1]);
-expect(pathTerms(['L'])).toEqual([0, 1]);
-expect(pathTerms(['l'])).toEqual([0, -1]);
-expect(pathTerms(['r', 'L', 'L'])).toEqual([-1, 2]);
-expect(continuedFractionTerms(['L', 'R'])).toEqual([0, 1, 2]); // 2/3
-expect(continuedFractionTerms([])).toEqual([1]);
+describe('continuedFractionTerms', () => {
+  it.each([
+    ['', [1]],
+    ['R', [2]],
+    ['L', [0, 2]],
+    ['LR', [0, 1, 2]],
+    ['RL', [1, 2]],
+    ['l', [0, 0]],
+    ['r', [0]],
+    ['LrL', [0, 1, -1, 2]],
+  ])('the path %j has terms %j', (path, expected) => {
+    expect(continuedFractionTerms(path)).toEqual(expected);
+  });
+
+  it('is the path terms with 1 added to the last one', () => {
+    for (const id of nonRoot) {
+      const expected = pathTerms(id);
+      expected[expected.length - 1] += 1;
+      expect(continuedFractionTerms(id)).toEqual(expected);
+    }
+  });
+
+  it("evaluates to the box's rational wherever that is finite", () => {
+    for (const id of allIds) {
+      const [p, q] = sums(matrixOfPath(id));
+      if (q !== 0) expect(evaluate(continuedFractionTerms(id))).toBeCloseTo(p / q);
+    }
+  });
+});
+
+describe('dyadicValue', () => {
+  it.each([
+    ['', { n: 1, k: 0 }],
+    ['L', { n: 1, k: 1 }],
+    ['R', { n: 2, k: 0 }],
+    ['LL', { n: 1, k: 2 }],
+    ['LR', { n: 3, k: 2 }],
+    ['RL', { n: 3, k: 1 }],
+    ['RR', { n: 3, k: 0 }],
+    ['r', { n: 0, k: 0 }],
+    ['LrL', { n: -1, k: 0 }],
+    ['rL', { n: -1, k: 1 }],
+    ['ll', { n: -1, k: 0 }],       // 1 over -1 is the integer -1
+    ['l', { infinity: 1 }],
+  ])('the path %j has value %j', (path, expected) => {
+    expect(dyadicValue(matrixOfPath(path))).toEqual(expected);
+  });
+
+  it('is in lowest terms', () => {
+    for (const id of allIds) {
+      const dyadic = dyadicValue(matrixOfPath(id));
+      if (dyadic.infinity === undefined && dyadic.k > 0) {
+        expect(Math.abs(dyadic.n) % 2).toBe(1);
+      }
+    }
+  });
+
+  it('is the average of the two bounds, where both are finite', () => {
+    // a box's bounds are its columns: right (a, c) and left (b, d)
+    const inside = nonRoot.filter((id) => /^[LR]+$/.test(id));
+    for (const id of inside) {
+      const [a, b, c, d] = matrixOfPath(id);
+      if (c !== 0 && d !== 0) {
+        const right = toNumber(dyadicValue([a, 0, c, 0]));
+        const left = toNumber(dyadicValue([b, 0, d, 0]));
+        expect(toNumber(dyadicValue([a, b, c, d]))).toBeCloseTo((right + left) / 2);
+      }
+    }
+  });
+});
+
+describe('christoffelWord', () => {
+  it.each([
+    [1, 1, 'xy', 1],
+    [1, 2, 'xyy', 2],
+    [2, 1, 'xxy', 1],
+    [2, 3, 'xyxyy', 2],
+    [3, 2, 'xxyxy', 3],
+  ])('the pair (%i, %i) gives %s, split at %i', (u, v, word, split) => {
+    expect(letters(u, v)).toBe(word);
+    expect(christoffelWord(u, v).split).toBe(split);
+  });
+
+  it('has no split for a pair on an axis', () => {
+    expect(christoffelWord(1, 0)).toEqual({ letters: [{ letter: 'x', negative: false }], split: null });
+    expect(christoffelWord(0, 1)).toEqual({ letters: [{ letter: 'y', negative: false }], split: null });
+  });
+
+  it('splits where the path is closest to the line', () => {
+    // the first factor ends at the lattice point (i, j) with v*i - u*j = 1
+    for (const [u, v] of [[1, 1], [2, 3], [3, 2], [3, 5], [5, 3], [4, 7]]) {
+      const { letters: word, split } = christoffelWord(u, v);
+      const prefix = word.slice(0, split);
+      const i = prefix.filter((l) => l.letter === 'x').length;
+      const j = prefix.length - i;
+      expect(v * i - u * j).toBe(1);
+    }
+  });
+
+  it('takes |u| steps across and |v| steps up, for every box', () => {
+    for (const id of allIds) {
+      const [u, v] = sums(matrixOfPath(id));
+      const word = christoffelWord(u, v).letters;
+      expect(word.filter((l) => l.letter === 'x')).toHaveLength(Math.abs(u));
+      expect(word.filter((l) => l.letter === 'y')).toHaveLength(Math.abs(v));
+    }
+  });
+
+  it('marks letters negative by the sign of their coordinate', () => {
+    expect(christoffelWord(-1, 1).letters).toEqual([
+      { letter: 'x', negative: true },
+      { letter: 'y', negative: false },
+    ]);
+    expect(christoffelWord(-1, -1).letters).toEqual([
+      { letter: 'y', negative: true },
+      { letter: 'x', negative: true },
+    ]);
+  });
+
+  it('runs the path in reverse when v is negative', () => {
+    expect(christoffelWord(1, -1)).toEqual({
+      letters: [{ letter: 'y', negative: true }, { letter: 'x', negative: false }],
+      split: 1,
+    });
+  });
+});
