@@ -54,14 +54,14 @@ export function matrixOfWord(word) {
 // Every path of up to maxDepth moves from `center` (a word from the identity; default: the
 // identity itself), never undoing the previous move. Depth counts moves from the center.
 // Each node's word and matrix are absolute, so the labels are the same wherever the center is.
-// `relative` is the product of the moves from the center to the node, so for every node
-// matrix = (center's matrix) · relative. The explanations are written in terms of it.
 export function buildTree({ maxDepth = 3, center = [] } = {}) {
   const root = {
-    id: wordId(center), word: center, matrix: matrixOfWord(center),
-    relative: IDENTITY,
-    relativeWord: [],
-    depth: 0, parentId: null, via: null,
+    id: wordId(center),
+    word: center,
+    matrix: matrixOfWord(center),
+    depth: 0,
+    parentId: null,
+    via: null,
   };
   const nodes = [root];
   const edges = [];
@@ -75,8 +75,6 @@ export function buildTree({ maxDepth = 3, center = [] } = {}) {
         id: wordId(word),
         word,
         matrix: multiply(node.matrix, g.matrix),
-        relative: multiply(node.relative, g.matrix),
-	relativeWord: [...node.relativeWord, g.key],
         depth: node.depth + 1,
         parentId: node.id,
         via: i,

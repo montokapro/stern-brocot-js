@@ -51,9 +51,9 @@ function nestedFraction([first, ...rest]) {
 }
 
 // ---------- explanations ----------
-// In an explanation, a, b, c, d are always the entries of the CENTER, M = [a b; c d], at every
-// depth. A node's matrix is M·G, where G = node.relative is the product of the moves from the
-// center to it, so every entry is an integer combination of the center's entries.
+// Explanations take nodes from a tree built around the identity (explainNodes in app.js), so
+// node.matrix is G and node.word is the path of moves from the CENTER to the node. In the
+// output, a, b, c, d are the center's entries, and the node's true matrix is M·G.
 
 // Integer coefficients on symbols as a token string: [2, -1] on [a, b] is '2 a - b'.
 // Positive terms come first, so entries read 'b - a' and not '- a + b'.
@@ -76,7 +76,7 @@ function combination(coefficients, symbols) {
 
 // The node's (p, q) = M·G·(1, 1): its column sums, in the center's entries.
 function valueExpressions(node) {
-  const [g11, g12, g21, g22] = node.relative;
+  const [g11, g12, g21, g22] = node.matrix;
   const s = g11 + g12;
   const t = g21 + g22;
   return [
@@ -93,7 +93,7 @@ export function matrixLabel(node) {
 
 // M·G entry by entry: the top row mixes a and b, the bottom row c and d.
 export function matrixExplanation(node) {
-  const [g11, g12, g21, g22] = node.relative;
+  const [g11, g12, g21, g22] = node.matrix;
   return matrixTable([
     combination([g11, g21], ['a', 'b']), combination([g12, g22], ['a', 'b']),
     combination([g11, g21], ['c', 'd']), combination([g12, g22], ['c', 'd']),
@@ -159,7 +159,7 @@ function tower(terms, tail) {
 // P · [−1; 2]: the center's path followed by the bare path to this node, as a bracketed list.
 // The list has no +1 (that belongs to the label). The center itself has no moves: just P.
 export function continuedFractionShorthandExplanation(node) {
-  const terms = pathTerms(node.relativeWord);
+  const terms = pathTerms(node.word);
   if (terms.length === 0) return math(CENTER);
   return math(`<mrow>${CENTER}${DOT}${bracketed(terms.map(number))}</mrow>`);
 }
@@ -168,7 +168,7 @@ export function continuedFractionShorthandExplanation(node) {
 // The tower's final 1 is the root's value, the base the path acts on. The terms are the same
 // numbers as in the bracket form above; the nested form just adds that base.
 export function continuedFractionExplanation(node) {
-  const terms = pathTerms(node.relativeWord);
+  const terms = pathTerms(node.word);
   if (terms.length === 0) return math(CENTER);
   const outer = `<mrow>${CENTER}<mo>[</mo>${HOLE}<mo>]</mo></mrow>`;
   const inner = `<mrow><mo>(</mo>${tower(terms, '<mn>1</mn>')}<mo>)</mo></mrow>`;
