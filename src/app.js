@@ -4,6 +4,7 @@
 import { extend, geometry, ids, resolve } from './logic.js';
 
 import {
+  pathLabel, pathExplanation,
   matrixLabel, matrixExplanation,
   rationalLabel, rationalExplanation,
   dyadicRationalLabel, dyadicRationalExplanation,
@@ -21,6 +22,7 @@ const BASE_FONT_SIZE = 100; // only used for measuring; the result doesn't depen
 // A view is a name, a function from a node to MathML, and one that explains that label.
 // The menu picks the view; holding Space shows the explanation.
 const VIEWS = [
+  { name: 'Paths', label: pathLabel, explanation: pathExplanation },
   { name: 'Matrices', label: matrixLabel, explanation: matrixExplanation },
   { name: 'Rationals', label: rationalLabel, explanation: rationalExplanation },
   { name: 'Dyadic rationals', label: dyadicRationalLabel, explanation: dyadicRationalExplanation },

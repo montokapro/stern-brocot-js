@@ -271,6 +271,21 @@ describe('rationals (the column sums)', () => {
   });
 });
 
+describe('pathRuns', () => {
+  it.each([
+    ['', []],
+    ['LLL', [{ family: 'L', exponent: 3 }]],
+    ['LLRl', [
+      { family: 'L', exponent: 2 },
+      { family: 'R', exponent: 1 },
+      { family: 'L', exponent: -1 },
+    ]],
+    ['rr', [{ family: 'R', exponent: -2 }]],
+  ])('the path %j has runs %j', (path, expected) => {
+    expect(pathRuns(path)).toEqual(expected);
+  });
+});
+
 describe('pathTerms', () => {
   it.each([
     ['', []],

@@ -5,6 +5,7 @@ import {
   continuedFractionTerms,
   christoffelWord,
   dyadicValue,
+  pathRuns,
   pathTerms
 } from './logic.js';
 
@@ -83,6 +84,32 @@ function valueExpressions(node) {
     expression(combination([s, t], ['a', 'b'])),
     expression(combination([s, t], ['c', 'd'])),
   ];
+}
+
+// ---------- path -----------
+
+const THIN_SPACE = '<mtext>\u2009</mtext>';
+
+// One run as an upright letter to the power of its length: L, L³, L⁻¹. Upright, because
+// these are fixed moves and P is the variable.
+function move({ family, exponent }) {
+  const letter = `<mi mathvariant="normal">${family}</mi>`;
+  return exponent === 1 ? letter : `<msup>${letter}${number(exponent)}</msup>`;
+}
+
+// A path as condensed runs separated by thin spaces: L³ R L⁻¹. The empty path is empty.
+const condensed = (path) => pathRuns(path).map(move).join(THIN_SPACE);
+
+// The node's path from the identity.
+export function pathLabel(node) {
+  return math(`<mrow>${condensed(node.path)}</mrow>`);
+}
+
+// P L³ R L⁻¹: the center's path followed by the moves from the center to this box.
+// The center itself has no moves, so it is just P.
+export function pathExplanation(node) {
+  const parts = [CENTER, condensed(node.path)].filter(Boolean);
+  return math(`<mrow>${parts.join(THIN_SPACE)}</mrow>`);
 }
 
 // ---------- matrix ----------

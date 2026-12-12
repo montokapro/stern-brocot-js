@@ -94,11 +94,9 @@ export function resolve(id, center) {
 
 // ---------- values ----------
 
-// The path as the terms of a continued fraction, before it is applied to the root's value:
-// the signed exponents of its runs (R-runs at even positions, L-runs at odd ones), with a
-// leading 0 when the path starts with L, so R⁻¹ L L is [-1; 2] and L is [0; 1]. The inverses
-// L⁻¹ and R⁻¹ ('l' and 'r') count as negative exponents. The empty path has no terms.
-export function pathTerms(path) {
+// A path as runs of one family of move, each with a signed exponent: 'LLRl' is L², R, L⁻¹.
+// A path is reduced, so a run never mixes L with l or R with r.
+export function pathRuns(path) {
   const runs = [];
   for (const key of path) {
     const family = key.toUpperCase();          // L and l share a family, R and r too
@@ -107,6 +105,14 @@ export function pathTerms(path) {
     if (last && last.family === family) last.exponent += sign;
     else runs.push({ family, exponent: sign });
   }
+  return runs;
+}
+
+// The path as the terms of a continued fraction, before it is applied to the root's value:
+// the signed exponents of its runs, with a leading 0 when the path starts with L, so
+// R⁻¹ L L is [-1; 2] and L is [0; 1]. The empty path has no terms.
+export function pathTerms(path) {
+  const runs = pathRuns(path);
   const terms = runs.map((run) => run.exponent);
   if (runs.length > 0 && runs[0].family === 'L') terms.unshift(0);
   return terms;
