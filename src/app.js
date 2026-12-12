@@ -74,7 +74,9 @@ let boxes = [];                     // where each box goes, for the current size
 let viewIndex = VIEWS.findIndex(({ name }) => name === START.view);
 let rest = START.direction;         // the direction menu's setting
 const held = [];                    // directions whose keys are down, most recent last
-let explaining = false;             // true while Space is held
+let explainLatched = false;         // the Explain button
+let spaceHeld = false;              // Space is down
+const explaining = () => explainLatched || spaceHeld;
 
 // A held key overrides the menu's setting until it is released.
 const direction = () => held[held.length - 1] ?? rest;
@@ -85,6 +87,7 @@ const svg = document.getElementById('tree');
 const viewMenu = document.getElementById('view');
 const directionMenu = document.getElementById('direction');
 const depthMenu = document.getElementById('depth');
+const explainButton = document.getElementById('explain');
 viewMenu.replaceChildren(...VIEWS.map(({ name }, i) => new Option(name, i)));
 viewMenu.value = viewIndex;
 directionMenu.replaceChildren(...DIRECTIONS.map(({ value, name }) => new Option(name, value)));
@@ -101,7 +104,7 @@ function svgEl(tag, attrs = {}) {
 }
 
 const boxLayer = svgEl('g');
-const labelLayer = svgEl('g');
+const labelLayer = svgEl('g', { 'pointer-events': 'none' });
 svg.append(boxLayer, labelLayer);
 
 // ---------- labels ----------
@@ -135,6 +138,7 @@ function fitLabels() {
 function renderBoxes() {
   boxLayer.replaceChildren(...boxes.map((box) => svgEl('rect', {
     class: 'box',
+    'data-id': box.id,
     x: box.x - box.w / 2, y: box.y - box.h / 2, width: box.w, height: box.h,
     rx: Math.min(box.w, box.h) * CORNER,
   })));
@@ -153,11 +157,11 @@ function applyDim() {
 
 function renderLabels() {
   const { name, label, explanation } = VIEWS[viewIndex];
-  const [data, describe] = explaining ? [explainNodes, explanation] : [nodes, label];
+  const [data, describe] = explaining() ? [explainNodes, explanation] : [nodes, label];
   labelLayer.replaceChildren(...boxes.map((box) => mathLabel(box, describe(data.get(box.id)))));
   fitLabels();
   applyDim();
-  viewMenu.options[viewIndex].text = explaining ? `${name} (explained)` : name;
+  viewMenu.options[viewIndex].text = explaining() ? `${name} (explained)` : name;
 }
 
 // Lays the boxes out in the SVG's own pixels, so the space they divide is exactly the space
@@ -171,9 +175,9 @@ function render() {
   renderLabels();
 }
 
-function setExplaining(value) {
-  if (explaining === value) return; // key repeat while Space is held does nothing
-  explaining = value;
+function setSpaceHeld(value) {
+  if (spaceHeld === value) return; // key repeat while Space is held does nothing
+  spaceHeld = value;
   renderLabels();
 }
 
@@ -183,6 +187,13 @@ function setDepth(value) {
   explainNodes = resolveAll('');
   nodes = resolveAll(center);
   render(); // a new set of boxes, so lay out and draw everything again
+}
+
+function setCenter(path) {
+  if (path === center) return;
+  center = path;
+  nodes = resolveAll(center);
+  renderLabels(); // the boxes don't depend on the center, so there is no new layout
 }
 
 // ---------- wiring ----------
@@ -204,13 +215,28 @@ directionMenu.addEventListener('change', () => {
   applyDim();
 });
 
+// Tapping or clicking a box moves the center there. Boxes dimmed by the current direction
+// are not available, and do nothing.
+boxLayer.addEventListener('click', (event) => {
+  const { id } = event.target.dataset;
+  if (id === undefined || !inDirection(id, direction())) return;
+  setCenter(resolve(id, center).path);
+});
+
+explainButton.addEventListener('click', () => {
+  explainLatched = !explainLatched;
+  explainButton.setAttribute('aria-pressed', explainLatched);
+  explainButton.blur(); // give the keyboard back to the tree
+  renderLabels();
+});
+
 new ResizeObserver(render).observe(svg); // also fires once at start
 document.fonts.ready.then(fitLabels);    // the math font loads late; measure again once it has
 
 document.addEventListener('keydown', (event) => {
   if (event.code === 'Space') {
     event.preventDefault(); // no page scroll, and a focused menu doesn't open
-    setExplaining(true);
+    setSpaceHeld(true);
     return;
   }
   if (event.target instanceof HTMLSelectElement) return; // menus keep their own arrow keys
@@ -228,15 +254,13 @@ document.addEventListener('keydown', (event) => {
   const move = MOVES[direction()]?.[event.key]; // in Both there is no entry, so nothing moves
   if (!move) return;
   event.preventDefault();
-  center = extend(center, move);
-  nodes = resolveAll(center);
-  renderLabels(); // the boxes don't depend on the center, so there is no new layout
+  setCenter(extend(center, move));
 });
 
 document.addEventListener('keyup', (event) => {
   if (event.code === 'Space') {
     event.preventDefault();
-    setExplaining(false);
+    setSpaceHeld(false);
     return;
   }
   const hold = HOLD_KEYS[event.key];
@@ -249,5 +273,5 @@ document.addEventListener('keyup', (event) => {
 window.addEventListener('blur', () => { // no keyup if the window loses focus
   held.length = 0;
   applyDim();
-  setExplaining(false);
+  setSpaceHeld(false);
 });

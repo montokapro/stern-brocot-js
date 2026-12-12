@@ -52,6 +52,16 @@
     .num { border-bottom: max(1px, 0.06em) solid currentColor; padding: 0 0.15em 0.1em; }
     .den { padding: 0.1em 0.15em 0; }
     .dim { opacity: 0.25; }
+
+    /* touch */
+    svg { user-select: none; -webkit-user-select: none; touch-action: manipulation;
+          -webkit-tap-highlight-color: transparent; }
+    .box { pointer-events: all; cursor: pointer; } /* the fill is none, so the whole box must take taps */
+    .box.dim { cursor: default; }
+    .box:not(.dim):hover { stroke-width: 2; }
+    button[aria-pressed="true"] { background: var(--border); }
+    header { display: flex; flex-wrap: wrap; gap: 8px; }
+    @media (pointer: coarse) { select, button { min-height: 44px; } } /* the usual touch-target size */
   </style>
 </head>
 <body>
@@ -59,6 +69,7 @@
     <select id="view" aria-label="View"></select>
     <select id="direction" aria-label="Direction"></select>
     <select id="depth" aria-label="Depth"></select>
+    <button id="explain" aria-pressed="false">Explain</button>
   </header>
 
   <main>
