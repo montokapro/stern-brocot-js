@@ -18,6 +18,7 @@ const DEPTH = 3;
 const CORNER = 0.08;        // corner radius, as a fraction of a box's shorter side
 const FILL = 0.8;           // fraction of its box a label may occupy
 const BASE_FONT_SIZE = 100; // only used for measuring; the result doesn't depend on it
+const MAX_DEPTH = 5; // the menu's limit: 1 + 4(3^d - 1)/2 boxes, so 5, 17, 53, 161, 485 for d = 1..5
 
 // A view is a name, a function from a node to MathML, and one that explains that label.
 // The menu picks the view; holding Space shows the explanation.
@@ -54,17 +55,18 @@ const MOVES = {
 const HOLD_KEYS = { ArrowDown: 'down', ArrowUp: 'up' };
 
 // Where the page starts. A preset is a different START: Stern-Brocot is
-// { view: 'Rationals', center: '', direction: 'down' }.
-const START = { view: 'Paths', center: '', direction: 'both' };
+// { view: 'Rationals', center: '', direction: 'down', depth: 3 }.
+const START = { view: 'Paths', center: '', direction: 'both', depth: 3 };
 
 // ---------- state ----------
 
-const boxIds = ids(DEPTH);                                // which boxes there are
+let depth = START.depth;
+let boxIds = ids(depth);                                  // which boxes there are
 const resolveAll = (center) => new Map(boxIds.map((id) => [id, resolve(id, center)]));
 
 // Explanations don't depend on where the center is, so they are resolved once against the
-// identity and never change when you move.
-const explainNodes = resolveAll('');
+// identity and never change when you move. They change only with the depth.
+let explainNodes = resolveAll('');
 
 let center = START.center;          // the center's path from the identity
 let nodes = resolveAll(center);     // what each box shows, for the current center
@@ -82,10 +84,15 @@ const direction = () => held[held.length - 1] ?? rest;
 const svg = document.getElementById('tree');
 const viewMenu = document.getElementById('view');
 const directionMenu = document.getElementById('direction');
+const depthMenu = document.getElementById('depth');
 viewMenu.replaceChildren(...VIEWS.map(({ name }, i) => new Option(name, i)));
 viewMenu.value = viewIndex;
 directionMenu.replaceChildren(...DIRECTIONS.map(({ value, name }) => new Option(name, value)));
 directionMenu.value = rest;
+depthMenu.replaceChildren(
+  ...Array.from({ length: MAX_DEPTH }, (_, i) => new Option(`Depth ${i + 1}`, i + 1)),
+);
+depthMenu.value = depth;
 
 function svgEl(tag, attrs = {}) {
   const el = document.createElementNS(SVG_NS, tag);
@@ -108,20 +115,19 @@ function mathLabel(box, markup) {
   return slot;
 }
 
-// Sets the label's font size so its <math> fills FILL of the box, whatever the label is.
-// It needs the box to be in the document, so call it after appending.
-function fitToBox(slot) {
-  const text = slot.querySelector('.math');
-  text.style.fontSize = `${BASE_FONT_SIZE}px`;
-  const room = slot.getBoundingClientRect();
-  const content = slot.querySelector('math').getBoundingClientRect();
-  if (!content.width || !content.height) return;
-  const scale = FILL * Math.min(room.width / content.width, room.height / content.height);
-  text.style.fontSize = `${BASE_FONT_SIZE * scale}px`;
-}
-
 function fitLabels() {
-  labelLayer.querySelectorAll('foreignObject').forEach(fitToBox);
+  const slots = [...labelLayer.querySelectorAll('foreignObject')];
+  const text = slots.map((slot) => slot.querySelector('.math'));
+  text.forEach((el) => { el.style.fontSize = `${BASE_FONT_SIZE}px`; });     // all writes
+  const sizes = slots.map((slot) => [
+    slot.getBoundingClientRect(),
+    slot.querySelector('math').getBoundingClientRect(),
+  ]);                                                                        // all reads
+  sizes.forEach(([room, content], i) => {                                    // all writes
+    if (!content.width || !content.height) return;
+    const scale = FILL * Math.min(room.width / content.width, room.height / content.height);
+    text[i].style.fontSize = `${BASE_FONT_SIZE * scale}px`;
+  });
 }
 
 // ---------- rendering ----------
@@ -171,7 +177,20 @@ function setExplaining(value) {
   renderLabels();
 }
 
+function setDepth(value) {
+  depth = value;
+  boxIds = ids(depth);
+  explainNodes = resolveAll('');
+  nodes = resolveAll(center);
+  render(); // a new set of boxes, so lay out and draw everything again
+}
+
 // ---------- wiring ----------
+
+depthMenu.addEventListener('change', () => {
+  setDepth(Number(depthMenu.value));
+  depthMenu.blur();
+});
 
 viewMenu.addEventListener('change', () => {
   viewIndex = Number(viewMenu.value);
