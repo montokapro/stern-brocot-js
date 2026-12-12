@@ -206,3 +206,12 @@ export function christoffelWord(u, v) {
   }));
   return { letters, split };
 }
+
+// Which boxes belong to a direction: the Stern-Brocot half (only L and R), the inverse half
+// (only l and r), or all of them. The center belongs to both halves. A box that mixes
+// generators with inverses belongs to neither.
+export function inDirection(id, direction) {
+  if (direction === 'down') return /^[LR]*$/.test(id);
+  if (direction === 'up') return /^[lr]*$/.test(id);
+  return true;
+}

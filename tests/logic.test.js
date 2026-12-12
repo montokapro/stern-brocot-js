@@ -4,7 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   IDENTITY, GENERATORS, multiply, determinant, extend, matrixOfPath, ids, geometry, resolve,
-  pathTerms, continuedFractionTerms, dyadicValue, christoffelWord,
+  pathTerms, continuedFractionTerms, dyadicValue, christoffelWord, inDirection,
 } from '../src/logic.js';
 
 // ---------- fixtures ----------
@@ -428,5 +428,23 @@ describe('christoffelWord', () => {
       letters: [{ letter: 'y', negative: true }, { letter: 'x', negative: false }],
       split: 1,
     });
+  });
+});
+
+describe('inDirection', () => {
+  it('lights every box for both', () => {
+    for (const id of allIds) expect(inDirection(id, 'both')).toBe(true);
+  });
+
+  it('lights the L and R half for down, and the inverse half for up', () => {
+    expect(allIds.filter((id) => inDirection(id, 'down'))).toHaveLength(15);
+    expect(allIds.filter((id) => inDirection(id, 'up'))).toHaveLength(15);
+  });
+
+  it('lights the center in both, and mixed boxes in neither', () => {
+    expect(inDirection('', 'down')).toBe(true);
+    expect(inDirection('', 'up')).toBe(true);
+    expect(inDirection('Lr', 'down')).toBe(false);
+    expect(inDirection('Lr', 'up')).toBe(false);
   });
 });

@@ -1,7 +1,7 @@
 // Rendering. The math and geometry come from logic.js and labels.js;
 // this file only turns them into SVG.
 
-import { extend, geometry, ids, resolve } from './logic.js';
+import { extend, geometry, ids, inDirection, resolve } from './logic.js';
 
 import {
   pathLabel, pathExplanation,
@@ -39,6 +39,24 @@ const VIEWS = [
   { name: 'Christoffel words', label: christoffelWordLabel, explanation: christoffelWordExplanation },
 ];
 
+// The directions: Down is the Stern-Brocot half (L and R), Up its inverses (L⁻¹ and R⁻¹).
+// In a direction the left and right arrows move the center within it, and boxes outside it
+// dim. In Both nothing dims and the arrows do nothing.
+const DIRECTIONS = [
+  { value: 'both', name: 'Both' },
+  { value: 'down', name: 'Down' },
+  { value: 'up', name: 'Up' },
+];
+const MOVES = {
+  down: { ArrowLeft: 'L', ArrowRight: 'R' },
+  up: { ArrowLeft: 'r', ArrowRight: 'l' },   // R⁻¹ is drawn up-left, L⁻¹ up-right
+};
+const HOLD_KEYS = { ArrowDown: 'down', ArrowUp: 'up' };
+
+// Where the page starts. A preset is a different START: Stern-Brocot is
+// { view: 'Rationals', center: '', direction: 'down' }.
+const START = { view: 'Paths', center: '', direction: 'both' };
+
 // ---------- state ----------
 
 const boxIds = ids(DEPTH);                                // which boxes there are
@@ -48,18 +66,26 @@ const resolveAll = (center) => new Map(boxIds.map((id) => [id, resolve(id, cente
 // identity and never change when you move.
 const explainNodes = resolveAll('');
 
-let center = '';                    // the center's path from the identity
+let center = START.center;          // the center's path from the identity
 let nodes = resolveAll(center);     // what each box shows, for the current center
 let boxes = [];                     // where each box goes, for the current size: { id, x, y, w, h }
-let viewIndex = 0;
+let viewIndex = VIEWS.findIndex(({ name }) => name === START.view);
+let rest = START.direction;         // the direction menu's setting
+const held = [];                    // directions whose keys are down, most recent last
 let explaining = false;             // true while Space is held
+
+// A held key overrides the menu's setting until it is released.
+const direction = () => held[held.length - 1] ?? rest;
 
 // ---------- scene ----------
 
 const svg = document.getElementById('tree');
 const viewMenu = document.getElementById('view');
+const directionMenu = document.getElementById('direction');
 viewMenu.replaceChildren(...VIEWS.map(({ name }, i) => new Option(name, i)));
 viewMenu.value = viewIndex;
+directionMenu.replaceChildren(...DIRECTIONS.map(({ value, name }) => new Option(name, value)));
+directionMenu.value = rest;
 
 function svgEl(tag, attrs = {}) {
   const el = document.createElementNS(SVG_NS, tag);
@@ -108,11 +134,23 @@ function renderBoxes() {
   })));
 }
 
+// Dims every box outside the active direction, along with its label. Both layers are built
+// from `boxes` in the same order, so they line up by index.
+function applyDim() {
+  const active = direction();
+  boxes.forEach(({ id }, i) => {
+    const dim = !inDirection(id, active);
+    boxLayer.children[i]?.classList.toggle('dim', dim);
+    labelLayer.children[i]?.classList.toggle('dim', dim);
+  });
+}
+
 function renderLabels() {
   const { name, label, explanation } = VIEWS[viewIndex];
   const [data, describe] = explaining ? [explainNodes, explanation] : [nodes, label];
   labelLayer.replaceChildren(...boxes.map((box) => mathLabel(box, describe(data.get(box.id)))));
   fitLabels();
+  applyDim();
   viewMenu.options[viewIndex].text = explaining ? `${name} (explained)` : name;
 }
 
@@ -141,13 +179,14 @@ viewMenu.addEventListener('change', () => {
   renderLabels();
 });
 
+directionMenu.addEventListener('change', () => {
+  rest = directionMenu.value;
+  directionMenu.blur();
+  applyDim();
+});
+
 new ResizeObserver(render).observe(svg); // also fires once at start
 document.fonts.ready.then(fitLabels);    // the math font loads late; measure again once it has
-
-// Each key moves toward the neighbouring box in that direction. L and R are drawn below
-// the center; their inverses are drawn above, with R⁻¹ up-left and L⁻¹ up-right.
-const MOVES = { ArrowLeft: 'L', ArrowRight: 'R' };
-const SHIFT_MOVES = { ArrowLeft: 'r', ArrowRight: 'l' };
 
 document.addEventListener('keydown', (event) => {
   if (event.code === 'Space') {
@@ -155,7 +194,19 @@ document.addEventListener('keydown', (event) => {
     setExplaining(true);
     return;
   }
-  const move = (event.shiftKey ? SHIFT_MOVES : MOVES)[event.key];
+  if (event.target instanceof HTMLSelectElement) return; // menus keep their own arrow keys
+
+  const hold = HOLD_KEYS[event.key];
+  if (hold) {
+    event.preventDefault();
+    if (!held.includes(hold)) {
+      held.push(hold);
+      applyDim();
+    }
+    return;
+  }
+
+  const move = MOVES[direction()]?.[event.key]; // in Both there is no entry, so nothing moves
   if (!move) return;
   event.preventDefault();
   center = extend(center, move);
@@ -164,9 +215,20 @@ document.addEventListener('keydown', (event) => {
 });
 
 document.addEventListener('keyup', (event) => {
-  if (event.code !== 'Space') return;
-  event.preventDefault();
-  setExplaining(false);
+  if (event.code === 'Space') {
+    event.preventDefault();
+    setExplaining(false);
+    return;
+  }
+  const hold = HOLD_KEYS[event.key];
+  if (hold && held.includes(hold)) {
+    held.splice(held.indexOf(hold), 1);
+    applyDim();
+  }
 });
 
-window.addEventListener('blur', () => setExplaining(false)); // no keyup if the window loses focus
+window.addEventListener('blur', () => { // no keyup if the window loses focus
+  held.length = 0;
+  applyDim();
+  setExplaining(false);
+});
