@@ -1,7 +1,8 @@
-// Rendering. The math and geometry come from logic.js and labels.js;
-// this file only turns them into SVG.
+// Rendering and interaction. The math and geometry come from logic.js and labels.js, and the
+// URL handling from url.js; this file wires them to the page.
 
 import { extend, geometry, ids, inDirection, resolve } from './logic.js';
+import { parseState, serializeState } from './url.js';
 
 import {
   pathLabel, pathExplanation,
@@ -14,30 +15,35 @@ import {
 } from './labels.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const DEPTH = 3;
+const MAX_DEPTH = 6;        // the depth menu's limit
 const CORNER = 0.08;        // corner radius, as a fraction of a box's shorter side
 const FILL = 0.8;           // fraction of its box a label may occupy
 const BASE_FONT_SIZE = 100; // only used for measuring; the result doesn't depend on it
-const MAX_DEPTH = 5; // the menu's limit: 1 + 4(3^d - 1)/2 boxes, so 5, 17, 53, 161, 485 for d = 1..5
+const URL_DELAY = 250;      // ms of quiet before the URL is rewritten. Key repeat would
+                            // otherwise exceed Safari's limit on replaceState calls
 
-// A view is a name, a function from a node to MathML, and one that explains that label.
-// The menu picks the view; holding Space shows the explanation.
+// A view is a name, a slug for the URL, a function from a node to MathML, and one that
+// explains that label. The menu picks the view; holding Space shows the explanation.
 const VIEWS = [
-  { name: 'Paths', label: pathLabel, explanation: pathExplanation },
-  { name: 'Matrices', label: matrixLabel, explanation: matrixExplanation },
-  { name: 'Rationals', label: rationalLabel, explanation: rationalExplanation },
-  { name: 'Dyadic rationals', label: dyadicRationalLabel, explanation: dyadicRationalExplanation },
+  { slug: 'paths', name: 'Paths', label: pathLabel, explanation: pathExplanation },
+  { slug: 'matrices', name: 'Matrices', label: matrixLabel, explanation: matrixExplanation },
+  { slug: 'rationals', name: 'Rationals', label: rationalLabel, explanation: rationalExplanation },
   {
-    name: 'Continued fractions',
-    label: continuedFractionShorthandLabel,
-    explanation: continuedFractionShorthandExplanation,
+    slug: 'dyadic', name: 'Dyadic rationals',
+    label: dyadicRationalLabel, explanation: dyadicRationalExplanation,
   },
   {
-    name: 'Nested continued fractions',
-    label: continuedFractionLabel,
-    explanation: continuedFractionExplanation,
+    slug: 'continued-fractions', name: 'Continued fractions',
+    label: continuedFractionShorthandLabel, explanation: continuedFractionShorthandExplanation,
   },
-  { name: 'Christoffel words', label: christoffelWordLabel, explanation: christoffelWordExplanation },
+  {
+    slug: 'nested-continued-fractions', name: 'Nested continued fractions',
+    label: continuedFractionLabel, explanation: continuedFractionExplanation,
+  },
+  {
+    slug: 'christoffel', name: 'Christoffel words',
+    label: christoffelWordLabel, explanation: christoffelWordExplanation,
+  },
 ];
 
 // The directions: Down is the Stern-Brocot half (L and R), Up its inverses (L⁻¹ and R⁻¹).
@@ -54,32 +60,36 @@ const MOVES = {
 };
 const HOLD_KEYS = { ArrowDown: 'down', ArrowUp: 'up' };
 
-// Where the page starts. A preset is a different START: Stern-Brocot is
-// { view: 'Rationals', center: '', direction: 'down', depth: 3 }.
-const START = { view: 'Paths', center: '', direction: 'both', depth: 3 };
+// What the URL falls back to. A preset is a URL: Stern-Brocot is
+// ?view=rationals&dir=down&depth=3&path=&explain=0
+const DEFAULTS = { view: 'paths', direction: 'both', depth: 3, center: '', explain: false };
 
 // ---------- state ----------
 
-let depth = START.depth;
-let boxIds = ids(depth);                                  // which boxes there are
+// The persistent settings, which are the ones the URL carries. Everything below the next
+// block is derived from them, or is transient (held keys).
+let state = parseState(location.search, {
+  views: VIEWS.map(({ slug }) => slug),
+  maxDepth: MAX_DEPTH,
+  defaults: DEFAULTS,
+});
+
+let boxIds = ids(state.depth);                            // which boxes there are
 const resolveAll = (center) => new Map(boxIds.map((id) => [id, resolve(id, center)]));
 
 // Explanations don't depend on where the center is, so they are resolved once against the
 // identity and never change when you move. They change only with the depth.
 let explainNodes = resolveAll('');
 
-let center = START.center;          // the center's path from the identity
-let nodes = resolveAll(center);     // what each box shows, for the current center
-let boxes = [];                     // where each box goes, for the current size: { id, x, y, w, h }
-let viewIndex = VIEWS.findIndex(({ name }) => name === START.view);
-let rest = START.direction;         // the direction menu's setting
-const held = [];                    // directions whose keys are down, most recent last
-let explainLatched = false;         // the Explain button
-let spaceHeld = false;              // Space is down
-const explaining = () => explainLatched || spaceHeld;
+let nodes = resolveAll(state.center); // what each box shows, for the current center
+let boxes = [];                       // where each box goes: { id, x, y, w, h }
 
-// A held key overrides the menu's setting until it is released.
-const direction = () => held[held.length - 1] ?? rest;
+// Transient: only while a key is down. A held key overrides the setting underneath it.
+const held = [];                      // held directions, most recent last
+let spaceHeld = false;
+
+const direction = () => held[held.length - 1] ?? state.direction;
+const explaining = () => state.explain || spaceHeld;
 
 // ---------- scene ----------
 
@@ -88,14 +98,12 @@ const viewMenu = document.getElementById('view');
 const directionMenu = document.getElementById('direction');
 const depthMenu = document.getElementById('depth');
 const explainButton = document.getElementById('explain');
-viewMenu.replaceChildren(...VIEWS.map(({ name }, i) => new Option(name, i)));
-viewMenu.value = viewIndex;
+
+viewMenu.replaceChildren(...VIEWS.map(({ slug, name }) => new Option(name, slug)));
 directionMenu.replaceChildren(...DIRECTIONS.map(({ value, name }) => new Option(name, value)));
-directionMenu.value = rest;
 depthMenu.replaceChildren(
   ...Array.from({ length: MAX_DEPTH }, (_, i) => new Option(`Depth ${i + 1}`, i + 1)),
 );
-depthMenu.value = depth;
 
 function svgEl(tag, attrs = {}) {
   const el = document.createElementNS(SVG_NS, tag);
@@ -104,7 +112,7 @@ function svgEl(tag, attrs = {}) {
 }
 
 const boxLayer = svgEl('g');
-const labelLayer = svgEl('g', { 'pointer-events': 'none' });
+const labelLayer = svgEl('g', { 'pointer-events': 'none' }); // taps fall through to the boxes
 svg.append(boxLayer, labelLayer);
 
 // ---------- labels ----------
@@ -118,15 +126,18 @@ function mathLabel(box, markup) {
   return slot;
 }
 
+// Sets each label's font size so its <math> fills FILL of its box, whatever the label is.
+// It needs the boxes to be in the document, so call it after appending. All the writes and
+// then all the reads, so the browser lays the page out once and not once per box.
 function fitLabels() {
   const slots = [...labelLayer.querySelectorAll('foreignObject')];
   const text = slots.map((slot) => slot.querySelector('.math'));
-  text.forEach((el) => { el.style.fontSize = `${BASE_FONT_SIZE}px`; });     // all writes
+  text.forEach((el) => { el.style.fontSize = `${BASE_FONT_SIZE}px`; });
   const sizes = slots.map((slot) => [
     slot.getBoundingClientRect(),
     slot.querySelector('math').getBoundingClientRect(),
-  ]);                                                                        // all reads
-  sizes.forEach(([room, content], i) => {                                    // all writes
+  ]);
+  sizes.forEach(([room, content], i) => {
     if (!content.width || !content.height) return;
     const scale = FILL * Math.min(room.width / content.width, room.height / content.height);
     text[i].style.fontSize = `${BASE_FONT_SIZE * scale}px`;
@@ -156,12 +167,11 @@ function applyDim() {
 }
 
 function renderLabels() {
-  const { name, label, explanation } = VIEWS[viewIndex];
+  const { label, explanation } = VIEWS.find(({ slug }) => slug === state.view);
   const [data, describe] = explaining() ? [explainNodes, explanation] : [nodes, label];
   labelLayer.replaceChildren(...boxes.map((box) => mathLabel(box, describe(data.get(box.id)))));
   fitLabels();
   applyDim();
-  viewMenu.options[viewIndex].text = explaining() ? `${name} (explained)` : name;
 }
 
 // Lays the boxes out in the SVG's own pixels, so the space they divide is exactly the space
@@ -175,44 +185,89 @@ function render() {
   renderLabels();
 }
 
+// The controls show the effective state: a held key shows through, and releasing it falls
+// back to the setting underneath. The view menu is never affected by a held key.
+// `data-held` marks a control that is only showing a held key, drawn differently from a
+// latched one.
+function syncControls() {
+  viewMenu.value = state.view;
+  depthMenu.value = state.depth;
+  directionMenu.value = direction();
+  directionMenu.toggleAttribute('data-held', held.length > 0);
+  explainButton.setAttribute('aria-pressed', explaining());
+  explainButton.toggleAttribute('data-held', spaceHeld && !state.explain);
+}
+
+// ---------- state changes ----------
+
+let urlTimer;
+function writeUrl() {
+  clearTimeout(urlTimer);
+  urlTimer = setTimeout(() => {
+    try {
+      history.replaceState(null, '', `${location.pathname}?${serializeState(state)}`);
+    } catch {
+      // the browser may refuse; the page works without it
+    }
+  }, URL_DELAY);
+}
+
+// The one way persistent settings change: it redraws only what the change affects, brings
+// the controls up to date, and schedules the URL write.
+function update(changes) {
+  const before = state;
+  state = { ...state, ...changes };
+  const depthChanged = state.depth !== before.depth;
+  const centerChanged = state.center !== before.center;
+
+  if (depthChanged) {
+    boxIds = ids(state.depth);
+    explainNodes = resolveAll('');
+  }
+  if (depthChanged || centerChanged) nodes = resolveAll(state.center);
+
+  if (depthChanged) render();                             // a new set of boxes
+  else if (centerChanged || state.view !== before.view || state.explain !== before.explain) {
+    renderLabels();                                       // the boxes don't depend on these
+  }
+  if (state.direction !== before.direction) applyDim();
+
+  syncControls();
+  writeUrl();
+}
+
 function setSpaceHeld(value) {
   if (spaceHeld === value) return; // key repeat while Space is held does nothing
   spaceHeld = value;
   renderLabels();
+  syncControls();
 }
 
-function setDepth(value) {
-  depth = value;
-  boxIds = ids(depth);
-  explainNodes = resolveAll('');
-  nodes = resolveAll(center);
-  render(); // a new set of boxes, so lay out and draw everything again
-}
-
-function setCenter(path) {
-  if (path === center) return;
-  center = path;
-  nodes = resolveAll(center);
-  renderLabels(); // the boxes don't depend on the center, so there is no new layout
+function setHeld(name, down) {
+  if (down === held.includes(name)) return;
+  if (down) held.push(name);
+  else held.splice(held.indexOf(name), 1);
+  applyDim();
+  syncControls();
 }
 
 // ---------- wiring ----------
 
+viewMenu.addEventListener('change', () => {
+  update({ view: viewMenu.value });
+  viewMenu.blur(); // give the keyboard back to the tree
+});
+directionMenu.addEventListener('change', () => {
+  update({ direction: directionMenu.value });
+  directionMenu.blur();
+});
 depthMenu.addEventListener('change', () => {
-  setDepth(Number(depthMenu.value));
+  update({ depth: Number(depthMenu.value) });
   depthMenu.blur();
 });
-
-viewMenu.addEventListener('change', () => {
-  viewIndex = Number(viewMenu.value);
-  viewMenu.blur(); // give the keyboard back to the tree
-  renderLabels();
-});
-
-directionMenu.addEventListener('change', () => {
-  rest = directionMenu.value;
-  directionMenu.blur();
-  applyDim();
+explainButton.addEventListener('click', () => {
+  update({ explain: !state.explain });
+  explainButton.blur();
 });
 
 // Tapping or clicking a box moves the center there. Boxes dimmed by the current direction
@@ -220,18 +275,12 @@ directionMenu.addEventListener('change', () => {
 boxLayer.addEventListener('click', (event) => {
   const { id } = event.target.dataset;
   if (id === undefined || !inDirection(id, direction())) return;
-  setCenter(resolve(id, center).path);
-});
-
-explainButton.addEventListener('click', () => {
-  explainLatched = !explainLatched;
-  explainButton.setAttribute('aria-pressed', explainLatched);
-  explainButton.blur(); // give the keyboard back to the tree
-  renderLabels();
+  update({ center: resolve(id, state.center).path });
 });
 
 new ResizeObserver(render).observe(svg); // also fires once at start
 document.fonts.ready.then(fitLabels);    // the math font loads late; measure again once it has
+syncControls();
 
 document.addEventListener('keydown', (event) => {
   if (event.code === 'Space') {
@@ -244,17 +293,14 @@ document.addEventListener('keydown', (event) => {
   const hold = HOLD_KEYS[event.key];
   if (hold) {
     event.preventDefault();
-    if (!held.includes(hold)) {
-      held.push(hold);
-      applyDim();
-    }
+    setHeld(hold, true);
     return;
   }
 
   const move = MOVES[direction()]?.[event.key]; // in Both there is no entry, so nothing moves
   if (!move) return;
   event.preventDefault();
-  setCenter(extend(center, move));
+  update({ center: extend(state.center, move) });
 });
 
 document.addEventListener('keyup', (event) => {
@@ -264,14 +310,12 @@ document.addEventListener('keyup', (event) => {
     return;
   }
   const hold = HOLD_KEYS[event.key];
-  if (hold && held.includes(hold)) {
-    held.splice(held.indexOf(hold), 1);
-    applyDim();
-  }
+  if (hold) setHeld(hold, false);
 });
 
 window.addEventListener('blur', () => { // no keyup if the window loses focus
   held.length = 0;
-  applyDim();
   setSpaceHeld(false);
+  applyDim();
+  syncControls();
 });
