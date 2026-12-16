@@ -5,13 +5,14 @@
 // A node's rational is its matrix applied to (1, 1): the sum of its columns, (a + b) / (c + d).
 //
 // A path is a string of moves: 'L' and 'R' are the generators, 'l' and 'r' their inverses
-// (R⁻¹ is 'r'). A box on screen is identified by its path from the center, so the box
-// reached by L then R⁻¹ is always 'Lr', wherever the center is.
+// (R⁻¹ is 'r'). A path is written in PRODUCT ORDER: its matrix is the product of its moves read
+// left to right, W1·W2·…·Wn. Which end a new move joins decides the tree. Appending it (on the
+// right) gives the Stern-Brocot tree. Prepending it (on the left) gives the Calkin-Wilf tree.
+// The functions that extend a path take a boolean, `left`, for which one.
 //
-// A path becomes a matrix in one of two ways. Multiplying each new move on the right gives
-// the Stern-Brocot tree: the path W1 W2 … Wn is the matrix W1·W2·…·Wn. Multiplying each new
-// move on the left gives the Calkin-Wilf tree: the same path is Wn·…·W2·W1. The functions
-// that build matrices take a boolean, `left`, for which one.
+// A box on screen is identified by its id: the moves from the center in the order taken, so
+// the box reached by L then R⁻¹ is always 'Lr', wherever the center is. On the left side that
+// is the reverse of the box's own path, because each move is prepended.
 
 export const IDENTITY = [1, 0, 0, 1];
 
@@ -37,26 +38,24 @@ const GENERATOR_BY_KEY = Object.fromEntries(GENERATORS.map((g) => [g.key, g]));
 // A move's inverse is the same letter in the other case: L ↔ l, R ↔ r.
 const inverseKey = (key) => (key === key.toUpperCase() ? key.toLowerCase() : key.toUpperCase());
 
-// Appends one move to a path, cancelling it against the last move when they are inverses.
-export function extend(path, key) {
+// Adds one move to a path: on the front if `left`, else on the back. The move cancels against
+// the move it lands next to when they are inverses.
+export function extend(path, key, left) {
+  if (left) return path.startsWith(inverseKey(key)) ? path.slice(1) : key + path;
   return path.endsWith(inverseKey(key)) ? path.slice(0, -1) : path + key;
 }
 
-export const reversePath = (path) => [...path].reverse().join('');
-
-// The matrix of a path: each new move multiplies on the left if `left`, else on the right.
-export function matrixOfPath(path, left) {
-  return [...path].reduce((m, key) => {
-    const move = GENERATOR_BY_KEY[key].matrix;
-    return left ? multiply(move, m) : multiply(m, move);
-  }, IDENTITY);
+// The matrix of a path: its moves multiplied left to right.
+export function matrixOfPath(path) {
+  return [...path].reduce((m, key) => multiply(m, GENERATOR_BY_KEY[key].matrix), IDENTITY);
 }
 
 // ---------- the three layers ----------
 
-// 1. Which boxes there are: every path of up to `depth` moves from the center, never undoing
-// the previous move. With depth 3 that is 1 + 4 + 12 + 36 = 53 ids. The id is the path itself;
-// its length is the depth, its prefix is its parent, and its last letter is the move into it.
+// 1. Which boxes there are: every id of up to `depth` moves from the center, never undoing
+// the previous move. With depth 3 that is 1 + 4 + 12 + 36 = 53 ids. The id is the moves in the
+// order taken; its length is the depth, its prefix is its parent, and its last letter is the
+// move into it.
 export function ids(depth) {
   const all = [''];
   const grow = (path) => {
@@ -92,15 +91,16 @@ export function geometry(id, { width, height }) {
   return { x, y, w, h };
 }
 
-// 3. What a box shows when the center is at path `center`: the center's path followed by the
-// box's id, with cancellations applied, and the matrix of that path. With the identity as the
-// center this is the id itself and the matrix of the moves from the center, which is what
+// 3. What a box shows when the center is at path `center`: the box's moves added to the
+// center's path one at a time, on the front if `left` and on the back otherwise, with
+// cancellations applied, and the matrix of the result. With the identity as the center, the
+// path is the box's own moves in product order and the matrix is their product, which is what
 // the explanations are written in. `left` travels with the node so labels can tell which side
-// their matrix was built on.
+// the box's path was built on.
 export function resolve(id, center, left) {
   let path = center;
-  for (const key of id) path = extend(path, key);
-  return { path, matrix: matrixOfPath(path, left), left };
+  for (const key of id) path = extend(path, key, left);
+  return { path, matrix: matrixOfPath(path), left };
 }
 
 // Which boxes belong to a direction: the Stern-Brocot half (only L and R), the inverse half
@@ -143,10 +143,11 @@ export function pathTerms(path) {
 // With R: x -> x + 1 and L: x -> 1 / (1 + 1/x), a run of a Rs adds a and a run of
 // a Ls contributes a to the next level down, so a path is a continued fraction:
 //   R^a0 L^a1 R^a2 ...  ->  [a0; a1, a2, ...], with the last term raised by 1
-// because the innermost map is applied to the root's value, 1. The root's empty path gives [1].
-// With `left`, the newest move is the outermost term, so the path is read newest first.
-export function continuedFractionTerms(path, left) {
-  const terms = pathTerms(left ? reversePath(path) : path);
+// because the innermost map is applied to the root's value, 1. The first move is the outermost
+// term, and a path is written in product order, so this reads the same on either side.
+// The root's empty path gives [1].
+export function continuedFractionTerms(path) {
+  const terms = pathTerms(path);
   if (terms.length === 0) return [1];
   terms[terms.length - 1] += 1;
   return terms;
@@ -227,4 +228,3 @@ export function christoffelWord(u, v) {
   }));
   return { letters, split };
 }
-

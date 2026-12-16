@@ -1,12 +1,14 @@
 // Pure string builders for node labels and their explanations. No DOM access, so they are
 // unit-testable. Everything is MathML; app.js drops it into the page.
 //
-// A label takes a node { path, matrix, left }. An explanation takes the same, resolved
-// against the identity (explainNodes in app.js), so node.path is the path of moves from the
-// CENTER to the box and node.matrix is the product G of those moves.
+// A label takes a node { path, matrix, left }, where path is in product order and matrix is
+// the product of its moves. An explanation takes the same, resolved against the identity
+// (explainNodes in app.js), so node.path is the box's own moves in product order and
+// node.matrix is their product G. The box's full path is the center's path P followed by
+// node.path, or node.path followed by P on the left side.
 
 import {
-  christoffelWord, continuedFractionTerms, dyadicValue, pathRuns, pathTerms, reversePath,
+  christoffelWord, continuedFractionTerms, dyadicValue, pathRuns, pathTerms,
 } from './logic.js';
 
 const MINUS = '\u2212';
@@ -111,16 +113,16 @@ function move({ family, exponent }) {
 // A path as condensed runs separated by thin spaces: L³ R L⁻¹. The empty path is empty.
 const condensed = (path) => pathRuns(path).map(move).join(THIN_SPACE);
 
-// The node's path from the identity.
+// The node's path, in product order.
 export function pathLabel(node) {
   return math(`<mrow>${condensed(node.path)}</mrow>`);
 }
 
-// P L³ R L⁻¹: the center's path followed by the moves from the center to this box. The
-// center itself has no moves, so it is just P. Moves are listed in the order taken on either
-// side.
+// P L³ R L⁻¹ on the right, where the box's moves follow the center's path, and L³ R L⁻¹ P on
+// the left, where they come before it. The center itself has no moves, so it is just P.
 export function pathExplanation(node) {
-  const parts = [CENTER, condensed(node.path)].filter(Boolean);
+  const moves = condensed(node.path);
+  const parts = (node.left ? [moves, CENTER] : [CENTER, moves]).filter(Boolean);
   return math(`<mrow>${parts.join(THIN_SPACE)}</mrow>`);
 }
 
@@ -184,22 +186,21 @@ export function dyadicRationalExplanation(node) {
 
 // [a0; a1, a2, ...]
 export function continuedFractionShorthandLabel(node) {
-  return math(bracketed(continuedFractionTerms(node.path, node.left).map(number)));
+  return math(bracketed(continuedFractionTerms(node.path).map(number)));
 }
 
 // Right: P · [−1; 2], the center's path followed by the bare path to this box as a list, with
-// no +1 (that belongs to the label). Left: [0; 2, −1] · P, because the newest move is the
-// outermost term, so the list is the box's path reversed and comes first. The center has no
-// moves, so it is just P.
+// no +1 (that belongs to the label). Left: [−1; 2] · P, the box's path first, since the box's
+// moves come before the center's. The center has no moves, so it is just P.
 export function continuedFractionShorthandExplanation(node) {
   if (node.path === '') return math(CENTER);
-  const terms = bracketed(pathTerms(node.left ? reversePath(node.path) : node.path).map(number));
+  const terms = bracketed(pathTerms(node.path).map(number));
   return math(`<mrow>${node.left ? terms + DOT + CENTER : CENTER + DOT + terms}</mrow>`);
 }
 
 // a0 + 1 / (a1 + 1 / (a2 + ...))
 export function continuedFractionLabel(node) {
-  return math(nestedFraction(continuedFractionTerms(node.path, node.left).map(number)));
+  return math(nestedFraction(continuedFractionTerms(node.path).map(number)));
 }
 
 // first + 1 / (second + ...) with `tail` added to the last term.
@@ -211,17 +212,16 @@ function tower(terms, tail) {
 
 // Right: P[□] · (−1 + 1/(2 + 1)). P has a hole, filled by the nested fraction of the path;
 // the tower's final 1 is the root's value, the base the path acts on.
-// Left: (0 + 1/(2 + 1/(−1 + □))) · P. The tower has the hole, and P fills it. The hole is □
-// when the box's first move was an R-move and 1/□ when it was an L-move, so you can see
-// whether P's own outermost term merges or hangs below.
+// Left: (−1 + 1/(2 + □)) · P. The tower has the hole, and P fills it. The hole is □ when the
+// box's path ends in an R-run and 1/□ when it ends in an L-run, so you can see whether P's
+// own outermost term merges or hangs below.
 export function continuedFractionExplanation(node) {
   if (node.path === '') return math(CENTER);
 
   if (node.left) {
-    const reversed = reversePath(node.path);
-    const runs = pathRuns(reversed);
+    const runs = pathRuns(node.path);
     const tail = runs[runs.length - 1].family === 'R' ? HOLE : fraction('<mn>1</mn>', HOLE);
-    const outer = `<mrow><mo>(</mo>${tower(pathTerms(reversed), tail)}<mo>)</mo></mrow>`;
+    const outer = `<mrow><mo>(</mo>${tower(pathTerms(node.path), tail)}<mo>)</mo></mrow>`;
     return math(`<mrow>${outer}${DOT}${CENTER}</mrow>`);
   }
 
@@ -253,4 +253,3 @@ export function christoffelWordExplanation(node) {
   const [u, v] = valueExpressions(node);
   return math(`<mrow><mi>w</mi><mo>(</mo>${u}<mo>,</mo>${v}<mo>)</mo></mrow>`);
 }
-
