@@ -448,3 +448,26 @@ describe('inDirection', () => {
     expect(inDirection('Lr', 'up')).toBe(false);
   });
 });
+
+describe('sides', () => {
+  it('multiplies a new move on the right or on the left', () => {
+    expect(matrixOfPath('LR', 'right')).toEqual([1, 1, 1, 2]);
+    expect(matrixOfPath('LR', 'left')).toEqual([2, 1, 1, 1]); // R·L
+  });
+
+  it('gives the Calkin-Wilf rationals on the left', () => {
+    expect(sums(matrixOfPath('LR', 'left'))).toEqual([3, 2]);
+    expect(sums(matrixOfPath('RL', 'left'))).toEqual([2, 3]);
+  });
+
+  it('puts the box on the left of the center on the left side', () => {
+    const center = 'RL';
+    expect(resolve('R', center, 'left').matrix)
+      .toEqual(multiply(matrixOfPath('R', 'left'), matrixOfPath(center, 'left')));
+  });
+
+  it('reads a left path newest move first', () => {
+    expect(continuedFractionTerms('LR', 'left')).toEqual([1, 2]); // 3/2
+    expect(continuedFractionTerms('LR', 'right')).toEqual([0, 1, 2]); // 2/3
+  });
+});

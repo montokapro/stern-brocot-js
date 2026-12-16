@@ -124,8 +124,8 @@ export function pathTerms(path) {
 // a Ls contributes a to the next level down, so a path is a continued fraction:
 //   R^a0 L^a1 R^a2 ...  ->  [a0; a1, a2, ...], with the last term raised by 1
 // because the innermost map is applied to the root's value, 1. The root's empty path gives [1].
-export function continuedFractionTerms(path) {
-  const terms = pathTerms(path);
+export function continuedFractionTerms(path, side = 'right') {
+  const terms = pathTerms(side === 'left' ? reversePath(path) : path);
   if (terms.length === 0) return [1];
   terms[terms.length - 1] += 1;
   return terms;
@@ -215,3 +215,24 @@ export function inDirection(id, direction) {
   if (direction === 'up') return /^[lr]*$/.test(id);
   return true;
 }
+
+// Which side a new move multiplies on. 'right' is Stern-Brocot: the path W1 W2 … Wn is the
+// matrix W1·W2·…·Wn. 'left' is Calkin-Wilf: each new move multiplies on the left, so the same
+// path is Wn·…·W2·W1. Either way a node's rational is its matrix applied to (1, 1): the sum of
+// its columns. The path itself always lists the moves in the order they were taken.
+export const SIDES = ['right', 'left'];
+
+export function matrixOfPath(path, side = 'right') {
+  const step = side === 'left'
+    ? (m, key) => multiply(GENERATOR_BY_KEY[key].matrix, m)
+    : (m, key) => multiply(m, GENERATOR_BY_KEY[key].matrix);
+  return [...path].reduce(step, IDENTITY);
+}
+
+export function resolve(id, center, side = 'right') {
+  let path = center;
+  for (const key of id) path = extend(path, key);
+  return { path, matrix: matrixOfPath(path, side), side };
+}
+
+export const reversePath = (path) => [...path].reverse().join('');

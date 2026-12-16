@@ -62,7 +62,13 @@ const HOLD_KEYS = { ArrowDown: 'down', ArrowUp: 'up' };
 
 // What the URL falls back to. A preset is a URL: Stern-Brocot is
 // ?view=rationals&dir=down&depth=3&path=&explain=0
-const DEFAULTS = { view: 'paths', direction: 'both', depth: 3, center: '', explain: false };
+const DEFAULTS = { view: 'paths', direction: 'both', depth: 3, center: '', explain: false, side: 'right' };
+
+const resolveAll = (center, side) => new Map(boxIds.map((id) => [id, resolve(id, center, side)]));
+let explainNodes = resolveAll('', state.side);
+let nodes = resolveAll(state.center, state.side);
+
+const sideButton = document.getElementById('side');
 
 // ---------- state ----------
 
@@ -196,6 +202,7 @@ function syncControls() {
   directionMenu.toggleAttribute('data-held', held.length > 0);
   explainButton.setAttribute('aria-pressed', explaining());
   explainButton.toggleAttribute('data-held', spaceHeld && !state.explain);
+  sideButton.textContent = `Multiply: ${state.side}`;
 }
 
 // ---------- state changes ----------
@@ -219,18 +226,17 @@ function update(changes) {
   state = { ...state, ...changes };
   const depthChanged = state.depth !== before.depth;
   const centerChanged = state.center !== before.center;
+const sideChanged = state.side !== before.side;
 
-  if (depthChanged) {
-    boxIds = ids(state.depth);
-    explainNodes = resolveAll('');
-  }
-  if (depthChanged || centerChanged) nodes = resolveAll(state.center);
+if (depthChanged) boxIds = ids(state.depth);
+if (depthChanged || sideChanged) explainNodes = resolveAll('', state.side);
+if (depthChanged || centerChanged || sideChanged) nodes = resolveAll(state.center, state.side);
 
-  if (depthChanged) render();                             // a new set of boxes
-  else if (centerChanged || state.view !== before.view || state.explain !== before.explain) {
-    renderLabels();                                       // the boxes don't depend on these
-  }
-  if (state.direction !== before.direction) applyDim();
+if (depthChanged) render();
+else if (centerChanged || sideChanged || state.view !== before.view
+  || state.explain !== before.explain) {
+  renderLabels();
+} if (state.direction !== before.direction) applyDim();
 
   syncControls();
   writeUrl();
@@ -268,6 +274,10 @@ depthMenu.addEventListener('change', () => {
 explainButton.addEventListener('click', () => {
   update({ explain: !state.explain });
   explainButton.blur();
+});
+sideButton.addEventListener('click', () => {
+  update({ side: state.side === 'right' ? 'left' : 'right' });
+  sideButton.blur();
 });
 
 // Tapping or clicking a box moves the center there. Boxes dimmed by the current direction

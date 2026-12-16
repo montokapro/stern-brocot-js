@@ -2,7 +2,7 @@
 // Only persistent settings are stored. Held keys never are: a shared link should reproduce
 // what was set up, not a key that happened to be down.
 
-import { extend } from './logic.js';
+import { extend, SIDES } from './logic.js';
 
 export const DIRECTIONS = ['both', 'down', 'up'];
 
@@ -27,22 +27,25 @@ export function parseState(search, { views, maxDepth, defaults }) {
   const view = params.get('view');
   const direction = params.get('dir');
   const depth = Number.parseInt(params.get('depth'), 10);
+  const side = params.get('side');
   return {
     view: views.includes(view) ? view : defaults.view,
     direction: DIRECTIONS.includes(direction) ? direction : defaults.direction,
     depth: Number.isInteger(depth) ? Math.min(Math.max(depth, 1), maxDepth) : defaults.depth,
     center: params.has('path') ? cleanPath(params.get('path')) : defaults.center,
     explain: params.has('explain') ? params.get('explain') === '1' : defaults.explain,
+    side: SIDES.includes(side) ? side : defaults.side,
   };
 }
 
 // Every setting is written, so a link keeps its meaning if a default changes later.
-export function serializeState({ view, direction, depth, center, explain }) {
+export function serializeState({ view, direction, depth, center, explain, side }) {
   return new URLSearchParams({
     view,
     dir: direction,
     depth: String(depth),
     path: center,
     explain: explain ? '1' : '0',
+    side,
   }).toString();
 }

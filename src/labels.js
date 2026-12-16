@@ -75,15 +75,16 @@ function combination(coefficients, symbols) {
   return tokens.length > 0 ? tokens.join(' ') : '0';
 }
 
-// The node's (p, q) = M·G·(1, 1): its column sums, in the center's entries.
+// The node's (p, q) in the center's entries: M·G·(1, 1) on the right, G·M·(1, 1) on the left.
 function valueExpressions(node) {
   const [g11, g12, g21, g22] = node.matrix;
+  const symbols = ['a', 'b', 'c', 'd'];
   const s = g11 + g12;
   const t = g21 + g22;
-  return [
-    expression(combination([s, t], ['a', 'b'])),
-    expression(combination([s, t], ['c', 'd'])),
-  ];
+  const [p, q] = node.side === 'left'
+    ? [[g11, g11, g12, g12], [g21, g21, g22, g22]] // G·(a + b, c + d)
+    : [[s, t, 0, 0], [0, 0, s, t]];
+  return [expression(combination(p, symbols)), expression(combination(q, symbols))];
 }
 
 // ---------- path -----------
@@ -118,13 +119,21 @@ export function matrixLabel(node) {
   return matrixTable(node.matrix.map(number));
 }
 
-// M·G entry by entry: the top row mixes a and b, the bottom row c and d.
+// The node's true matrix is M·G (right) or G·M (left), where M is the center's matrix and G is
+// node.matrix. With G on the right the top row mixes a and b and the bottom row c and d; with
+// G on the left the left column mixes a and c and the right column b and d.
 export function matrixExplanation(node) {
   const [g11, g12, g21, g22] = node.matrix;
-  return matrixTable([
-    combination([g11, g21], ['a', 'b']), combination([g12, g22], ['a', 'b']),
-    combination([g11, g21], ['c', 'd']), combination([g12, g22], ['c', 'd']),
-  ].map(expression));
+  const entries = node.side === 'left'
+    ? [
+      combination([g11, g12], ['a', 'c']), combination([g11, g12], ['b', 'd']),
+      combination([g21, g22], ['a', 'c']), combination([g21, g22], ['b', 'd']),
+    ]
+    : [
+      combination([g11, g21], ['a', 'b']), combination([g12, g22], ['a', 'b']),
+      combination([g11, g21], ['c', 'd']), combination([g12, g22], ['c', 'd']),
+    ];
+  return matrixTable(entries.map(expression));
 }
 
 // ---------- rational ----------
@@ -164,12 +173,12 @@ export function dyadicRationalExplanation(node) {
 
 // [a0; a1, a2, ...]
 export function continuedFractionShorthandLabel(node) {
-  return math(bracketed(continuedFractionTerms(node.path).map(number)));
+  return math(bracketed(continuedFractionTerms(node.path, node.side).map(number)));
 }
 
 // a0 + 1 / (a1 + 1 / (a2 + ...))
 export function continuedFractionLabel(node) {
-  return math(nestedFraction(continuedFractionTerms(node.path).map(number)));
+  return math(nestedFraction(continuedFractionTerms(node.path, node.side).map(number)));
 }
 
 const DOT = '<mo>\u22C5</mo>';
@@ -183,22 +192,34 @@ function tower(terms, tail) {
   return nestedFraction(items);
 }
 
-// P · [−1; 2]: the center's path followed by the bare path to this node, as a bracketed list.
-// The list has no +1 (that belongs to the label). The center itself has no moves: just P.
+// Right: P · [−1; 2]. Left: [0; 2, −1] · P, because the newest move is the outermost term, so
+// the bracket lists the box's moves in reverse and comes first.
 export function continuedFractionShorthandExplanation(node) {
-  const terms = pathTerms(node.path);
-  if (terms.length === 0) return math(CENTER);
-  return math(`<mrow>${CENTER}${DOT}${bracketed(terms.map(number))}</mrow>`);
+  if (node.path === '') return math(CENTER);
+  const left = node.side === 'left';
+  const terms = bracketed(pathTerms(left ? reversePath(node.path) : node.path).map(number));
+  return math(`<mrow>${left ? terms + DOT + CENTER : CENTER + DOT + terms}</mrow>`);
 }
 
-// P[□] · (−1 + 1/(2 + 1)): P with a hole in it, filled by the nested fraction of the path.
-// The tower's final 1 is the root's value, the base the path acts on. The terms are the same
-// numbers as in the bracket form above; the nested form just adds that base.
+// Right: P[□] · (−1 + 1/(2 + 1)), where P has the hole and the tower ends in the root's 1.
+// Left: (0 + 1/(2 + 1/(−1 + □))) · P, where the tower has the hole. It is □ when the box's
+// first move was an R-move and 1/□ when it was an L-move, so you can see whether P's own
+// outermost term merges or hangs below.
 export function continuedFractionExplanation(node) {
-  const terms = pathTerms(node.path);
-  if (terms.length === 0) return math(CENTER);
+  if (node.path === '') return math(CENTER);
+
+  if (node.side === 'left') {
+    const reversed = reversePath(node.path);
+    const runs = pathRuns(reversed);
+    const tail = runs[runs.length - 1].family === 'R'
+      ? HOLE
+      : `<mfrac><mn>1</mn>${HOLE}</mfrac>`;
+    const outer = `<mrow><mo>(</mo>${tower(pathTerms(reversed), tail)}<mo>)</mo></mrow>`;
+    return math(`<mrow>${outer}${DOT}${CENTER}</mrow>`);
+  }
+
   const outer = `<mrow>${CENTER}<mo>[</mo>${HOLE}<mo>]</mo></mrow>`;
-  const inner = `<mrow><mo>(</mo>${tower(terms, '<mn>1</mn>')}<mo>)</mo></mrow>`;
+  const inner = `<mrow><mo>(</mo>${tower(pathTerms(node.path), '<mn>1</mn>')}<mo>)</mo></mrow>`;
   return math(`<mrow>${outer}${DOT}${inner}</mrow>`);
 }
 
