@@ -1,15 +1,19 @@
 // Pure string builders for node labels and their explanations. No DOM access, so they are
 // unit-testable. Everything is MathML; app.js drops it into the page.
+//
+// A label takes a node { path, matrix, left }. An explanation takes the same, resolved
+// against the identity (explainNodes in app.js), so node.path is the path of moves from the
+// CENTER to the box and node.matrix is the product G of those moves.
 
 import {
-  continuedFractionTerms,
-  christoffelWord,
-  dyadicValue,
-  pathRuns,
-  pathTerms
+  christoffelWord, continuedFractionTerms, dyadicValue, pathRuns, pathTerms, reversePath,
 } from './logic.js';
 
 const MINUS = '\u2212';
+const DOT = '<mo>\u22C5</mo>';
+const THIN_SPACE = '<mtext>\u2009</mtext>';
+const CENTER = '<mi>P</mi>';        // the center's own path
+const HOLE = '<mi>\u25A1</mi>';
 
 // ---------- building blocks ----------
 
@@ -51,10 +55,10 @@ function nestedFraction([first, ...rest]) {
   return `<mrow>${first}<mo>+</mo><mfrac><mn>1</mn>${nestedFraction(rest)}</mfrac></mrow>`;
 }
 
-// ---------- explanations ----------
-// Explanations take nodes resolved against the identity (explainNodes in app.js), so node.matrix
-// is G and node.path is the path of moves from the CENTER to the node. In the output, a, b, c, d
-// are the center's entries, and the node's true matrix is M·G.
+// ---------- explanation helpers ----------
+// In an explanation, a, b, c, d are always the entries of the CENTER, M = [a b; c d], at every
+// depth. With G = node.matrix, the node's true matrix is M·G on the right side and G·M on the
+// left, so every entry is an integer combination of the center's entries.
 
 // Integer coefficients on symbols as a token string: [2, -1] on [a, b] is '2 a - b'.
 // Positive terms come first, so entries read 'b - a' and not '- a + b'.
@@ -75,24 +79,30 @@ function combination(coefficients, symbols) {
   return tokens.length > 0 ? tokens.join(' ') : '0';
 }
 
-// The node's (p, q) in the center's entries: M·G·(1, 1) on the right, G·M·(1, 1) on the left.
+// The node's (p, q) in the center's entries: its true matrix applied to (1, 1).
 function valueExpressions(node) {
   const [g11, g12, g21, g22] = node.matrix;
   const symbols = ['a', 'b', 'c', 'd'];
-  const s = g11 + g12;
-  const t = g21 + g22;
-  const [p, q] = node.side === 'left'
-    ? [[g11, g11, g12, g12], [g21, g21, g22, g22]] // G·(a + b, c + d)
-    : [[s, t, 0, 0], [0, 0, s, t]];
+  let p;
+  let q;
+  if (node.left) {
+    // G·M·(1, 1) = G·(a + b, c + d)
+    p = [g11, g11, g12, g12];
+    q = [g21, g21, g22, g22];
+  } else {
+    // M·G·(1, 1) = M·(s, t), where s and t are G's row sums
+    const s = g11 + g12;
+    const t = g21 + g22;
+    p = [s, t, 0, 0];
+    q = [0, 0, s, t];
+  }
   return [expression(combination(p, symbols)), expression(combination(q, symbols))];
 }
 
-// ---------- path -----------
+// ---------- path ----------
 
-const THIN_SPACE = '<mtext>\u2009</mtext>';
-
-// One run as an upright letter to the power of its length: L, L³, L⁻¹. Upright, because
-// these are fixed moves and P is the variable.
+// One run as an upright letter to the power of its length: L, L³, L⁻¹. Upright, because these
+// are fixed moves and P is the variable.
 function move({ family, exponent }) {
   const letter = `<mi mathvariant="normal">${family}</mi>`;
   return exponent === 1 ? letter : `<msup>${letter}${number(exponent)}</msup>`;
@@ -106,8 +116,9 @@ export function pathLabel(node) {
   return math(`<mrow>${condensed(node.path)}</mrow>`);
 }
 
-// P L³ R L⁻¹: the center's path followed by the moves from the center to this box.
-// The center itself has no moves, so it is just P.
+// P L³ R L⁻¹: the center's path followed by the moves from the center to this box. The
+// center itself has no moves, so it is just P. Moves are listed in the order taken on either
+// side.
 export function pathExplanation(node) {
   const parts = [CENTER, condensed(node.path)].filter(Boolean);
   return math(`<mrow>${parts.join(THIN_SPACE)}</mrow>`);
@@ -119,12 +130,12 @@ export function matrixLabel(node) {
   return matrixTable(node.matrix.map(number));
 }
 
-// The node's true matrix is M·G (right) or G·M (left), where M is the center's matrix and G is
-// node.matrix. With G on the right the top row mixes a and b and the bottom row c and d; with
-// G on the left the left column mixes a and c and the right column b and d.
+// The true matrix entry by entry. With G on the right, the top row mixes a and b and the
+// bottom row c and d; with G on the left, the left column mixes a and c and the right column
+// b and d.
 export function matrixExplanation(node) {
   const [g11, g12, g21, g22] = node.matrix;
-  const entries = node.side === 'left'
+  const entries = node.left
     ? [
       combination([g11, g12], ['a', 'c']), combination([g11, g12], ['b', 'd']),
       combination([g21, g22], ['a', 'c']), combination([g21, g22], ['b', 'd']),
@@ -173,47 +184,43 @@ export function dyadicRationalExplanation(node) {
 
 // [a0; a1, a2, ...]
 export function continuedFractionShorthandLabel(node) {
-  return math(bracketed(continuedFractionTerms(node.path, node.side).map(number)));
+  return math(bracketed(continuedFractionTerms(node.path, node.left).map(number)));
+}
+
+// Right: P · [−1; 2], the center's path followed by the bare path to this box as a list, with
+// no +1 (that belongs to the label). Left: [0; 2, −1] · P, because the newest move is the
+// outermost term, so the list is the box's path reversed and comes first. The center has no
+// moves, so it is just P.
+export function continuedFractionShorthandExplanation(node) {
+  if (node.path === '') return math(CENTER);
+  const terms = bracketed(pathTerms(node.left ? reversePath(node.path) : node.path).map(number));
+  return math(`<mrow>${node.left ? terms + DOT + CENTER : CENTER + DOT + terms}</mrow>`);
 }
 
 // a0 + 1 / (a1 + 1 / (a2 + ...))
 export function continuedFractionLabel(node) {
-  return math(nestedFraction(continuedFractionTerms(node.path, node.side).map(number)));
+  return math(nestedFraction(continuedFractionTerms(node.path, node.left).map(number)));
 }
 
-const DOT = '<mo>\u22C5</mo>';
-const CENTER = '<mi>P</mi>';       // the center's own path
-const HOLE = '<mi>\u25A1</mi>';
-
-// first + 1 / (second + 1 / (third + ...)), with `tail` added to the last term.
+// first + 1 / (second + ...) with `tail` added to the last term.
 function tower(terms, tail) {
   const items = terms.map(number);
   items[items.length - 1] = `<mrow>${items[items.length - 1]}<mo>+</mo>${tail}</mrow>`;
   return nestedFraction(items);
 }
 
-// Right: P · [−1; 2]. Left: [0; 2, −1] · P, because the newest move is the outermost term, so
-// the bracket lists the box's moves in reverse and comes first.
-export function continuedFractionShorthandExplanation(node) {
-  if (node.path === '') return math(CENTER);
-  const left = node.side === 'left';
-  const terms = bracketed(pathTerms(left ? reversePath(node.path) : node.path).map(number));
-  return math(`<mrow>${left ? terms + DOT + CENTER : CENTER + DOT + terms}</mrow>`);
-}
-
-// Right: P[□] · (−1 + 1/(2 + 1)), where P has the hole and the tower ends in the root's 1.
-// Left: (0 + 1/(2 + 1/(−1 + □))) · P, where the tower has the hole. It is □ when the box's
-// first move was an R-move and 1/□ when it was an L-move, so you can see whether P's own
-// outermost term merges or hangs below.
+// Right: P[□] · (−1 + 1/(2 + 1)). P has a hole, filled by the nested fraction of the path;
+// the tower's final 1 is the root's value, the base the path acts on.
+// Left: (0 + 1/(2 + 1/(−1 + □))) · P. The tower has the hole, and P fills it. The hole is □
+// when the box's first move was an R-move and 1/□ when it was an L-move, so you can see
+// whether P's own outermost term merges or hangs below.
 export function continuedFractionExplanation(node) {
   if (node.path === '') return math(CENTER);
 
-  if (node.side === 'left') {
+  if (node.left) {
     const reversed = reversePath(node.path);
     const runs = pathRuns(reversed);
-    const tail = runs[runs.length - 1].family === 'R'
-      ? HOLE
-      : `<mfrac><mn>1</mn>${HOLE}</mfrac>`;
+    const tail = runs[runs.length - 1].family === 'R' ? HOLE : fraction('<mn>1</mn>', HOLE);
     const outer = `<mrow><mo>(</mo>${tower(pathTerms(reversed), tail)}<mo>)</mo></mrow>`;
     return math(`<mrow>${outer}${DOT}${CENTER}</mrow>`);
   }
@@ -246,3 +253,4 @@ export function christoffelWordExplanation(node) {
   const [u, v] = valueExpressions(node);
   return math(`<mrow><mi>w</mi><mo>(</mo>${u}<mo>,</mo>${v}<mo>)</mo></mrow>`);
 }
+

@@ -15,7 +15,7 @@ import {
 } from './labels.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const MAX_DEPTH = 6;        // the depth menu's limit
+const MAX_DEPTH = 6;        // the depth menu's limit: 5, 17, 53, 161, 485, 1457 boxes
 const CORNER = 0.08;        // corner radius, as a fraction of a box's shorter side
 const FILL = 0.8;           // fraction of its box a label may occupy
 const BASE_FONT_SIZE = 100; // only used for measuring; the result doesn't depend on it
@@ -60,15 +60,12 @@ const MOVES = {
 };
 const HOLD_KEYS = { ArrowDown: 'down', ArrowUp: 'up' };
 
-// What the URL falls back to. A preset is a URL: Stern-Brocot is
-// ?view=rationals&dir=down&depth=3&path=&explain=0
-const DEFAULTS = { view: 'paths', direction: 'both', depth: 3, center: '', explain: false, side: 'right' };
-
-const resolveAll = (center, side) => new Map(boxIds.map((id) => [id, resolve(id, center, side)]));
-let explainNodes = resolveAll('', state.side);
-let nodes = resolveAll(state.center, state.side);
-
-const sideButton = document.getElementById('side');
+// What the URL falls back to. `left` is which side a new move multiplies on: false is
+// Stern-Brocot, true is Calkin-Wilf. A preset is a URL: Stern-Brocot is
+// ?view=rationals&dir=down&depth=3&path=&explain=false&left=false
+const DEFAULTS = {
+  view: 'paths', direction: 'both', depth: 3, center: '', explain: false, left: false,
+};
 
 // ---------- state ----------
 
@@ -81,17 +78,18 @@ let state = parseState(location.search, {
 });
 
 let boxIds = ids(state.depth);                            // which boxes there are
-const resolveAll = (center) => new Map(boxIds.map((id) => [id, resolve(id, center)]));
+const resolveAll = (center, left) =>
+  new Map(boxIds.map((id) => [id, resolve(id, center, left)]));
 
 // Explanations don't depend on where the center is, so they are resolved once against the
-// identity and never change when you move. They change only with the depth.
-let explainNodes = resolveAll('');
+// identity and never change when you move. They change with the depth and the side.
+let explainNodes = resolveAll('', state.left);
 
-let nodes = resolveAll(state.center); // what each box shows, for the current center
-let boxes = [];                       // where each box goes: { id, x, y, w, h }
+let nodes = resolveAll(state.center, state.left); // what each box shows, for the current center
+let boxes = [];                                   // where each box goes: { id, x, y, w, h }
 
 // Transient: only while a key is down. A held key overrides the setting underneath it.
-const held = [];                      // held directions, most recent last
+const held = [];                                  // held directions, most recent last
 let spaceHeld = false;
 
 const direction = () => held[held.length - 1] ?? state.direction;
@@ -104,6 +102,7 @@ const viewMenu = document.getElementById('view');
 const directionMenu = document.getElementById('direction');
 const depthMenu = document.getElementById('depth');
 const explainButton = document.getElementById('explain');
+const leftButton = document.getElementById('left');
 
 viewMenu.replaceChildren(...VIEWS.map(({ slug, name }) => new Option(name, slug)));
 directionMenu.replaceChildren(...DIRECTIONS.map(({ value, name }) => new Option(name, value)));
@@ -202,7 +201,7 @@ function syncControls() {
   directionMenu.toggleAttribute('data-held', held.length > 0);
   explainButton.setAttribute('aria-pressed', explaining());
   explainButton.toggleAttribute('data-held', spaceHeld && !state.explain);
-  sideButton.textContent = `Multiply: ${state.side}`;
+  leftButton.setAttribute('aria-pressed', state.left);
 }
 
 // ---------- state changes ----------
@@ -226,17 +225,20 @@ function update(changes) {
   state = { ...state, ...changes };
   const depthChanged = state.depth !== before.depth;
   const centerChanged = state.center !== before.center;
-const sideChanged = state.side !== before.side;
+  const leftChanged = state.left !== before.left;
 
-if (depthChanged) boxIds = ids(state.depth);
-if (depthChanged || sideChanged) explainNodes = resolveAll('', state.side);
-if (depthChanged || centerChanged || sideChanged) nodes = resolveAll(state.center, state.side);
+  if (depthChanged) boxIds = ids(state.depth);
+  if (depthChanged || leftChanged) explainNodes = resolveAll('', state.left);
+  if (depthChanged || centerChanged || leftChanged) nodes = resolveAll(state.center, state.left);
 
-if (depthChanged) render();
-else if (centerChanged || sideChanged || state.view !== before.view
-  || state.explain !== before.explain) {
-  renderLabels();
-} if (state.direction !== before.direction) applyDim();
+  if (depthChanged) {
+    render();                                             // a new set of boxes
+  } else if (
+    centerChanged || leftChanged || state.view !== before.view || state.explain !== before.explain
+  ) {
+    renderLabels();                                       // the boxes don't depend on these
+  }
+  if (state.direction !== before.direction) applyDim();
 
   syncControls();
   writeUrl();
@@ -275,9 +277,9 @@ explainButton.addEventListener('click', () => {
   update({ explain: !state.explain });
   explainButton.blur();
 });
-sideButton.addEventListener('click', () => {
-  update({ side: state.side === 'right' ? 'left' : 'right' });
-  sideButton.blur();
+leftButton.addEventListener('click', () => {
+  update({ left: !state.left });
+  leftButton.blur();
 });
 
 // Tapping or clicking a box moves the center there. Boxes dimmed by the current direction
@@ -285,7 +287,7 @@ sideButton.addEventListener('click', () => {
 boxLayer.addEventListener('click', (event) => {
   const { id } = event.target.dataset;
   if (id === undefined || !inDirection(id, direction())) return;
-  update({ center: resolve(id, state.center).path });
+  update({ center: resolve(id, state.center, state.left).path });
 });
 
 new ResizeObserver(render).observe(svg); // also fires once at start

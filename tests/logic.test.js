@@ -3,8 +3,8 @@
 
 import { describe, it, expect } from 'vitest';
 import {
-  IDENTITY, GENERATORS, multiply, determinant, extend, matrixOfPath, ids, geometry, resolve,
-  pathTerms, continuedFractionTerms, dyadicValue, christoffelWord, inDirection,
+  IDENTITY, GENERATORS, multiply, determinant, extend, reversePath, matrixOfPath, ids, geometry,
+  resolve, inDirection, pathRuns, pathTerms, continuedFractionTerms, dyadicValue, christoffelWord,
 } from '../src/logic.js';
 
 // ---------- fixtures ----------
@@ -15,6 +15,9 @@ const INVERSES = { L: 'l', l: 'L', R: 'r', r: 'R' };
 
 const allIds = ids(DEPTH);
 const nonRoot = allIds.filter((id) => id.length > 0);
+
+// Most tests are about the Stern-Brocot side, where a new move multiplies on the right.
+const matrixOf = (path) => matrixOfPath(path, false);
 
 const generator = (key) => GENERATORS.find((g) => g.key === key);
 const sums = ([a, b, c, d]) => [a + b, c + d];             // a node's rational as (p, q)
@@ -81,35 +84,42 @@ describe('extend', () => {
   });
 });
 
-describe('matrixOfPath', () => {
+describe('reversePath', () => {
+  it('reverses the moves', () => {
+    expect(reversePath('')).toBe('');
+    expect(reversePath('LRl')).toBe('lRL');
+  });
+});
+
+describe('matrixOfPath on the right (Stern-Brocot)', () => {
   it('gives the identity for the empty path', () => {
-    expect(matrixOfPath('')).toEqual(IDENTITY);
+    expect(matrixOf('')).toEqual(IDENTITY);
   });
 
   it('gives the generator for a single move', () => {
-    for (const { key, matrix } of GENERATORS) expect(matrixOfPath(key)).toEqual(matrix);
+    for (const { key, matrix } of GENERATORS) expect(matrixOf(key)).toEqual(matrix);
   });
 
   it('multiplies the moves in order', () => {
-    expect(matrixOfPath('LR')).toEqual([1, 1, 1, 2]);
-    expect(matrixOfPath('RL')).toEqual([2, 1, 1, 1]);
-    expect(matrixOfPath('LRl')).toEqual(multiply(matrixOfPath('LR'), matrixOfPath('l')));
+    expect(matrixOf('LR')).toEqual([1, 1, 1, 2]);
+    expect(matrixOf('RL')).toEqual([2, 1, 1, 1]);
+    expect(matrixOf('LRl')).toEqual(multiply(matrixOf('LR'), matrixOf('l')));
   });
 
   it('gives the identity for a move followed by its inverse', () => {
-    expect(matrixOfPath('Rr')).toEqual(IDENTITY);
-    expect(matrixOfPath('lL')).toEqual(IDENTITY);
+    expect(matrixOf('Rr')).toEqual(IDENTITY);
+    expect(matrixOf('lL')).toEqual(IDENTITY);
   });
 
   it('has determinant 1 for every box', () => {
-    for (const id of allIds) expect(determinant(matrixOfPath(id))).toBe(1);
+    for (const id of allIds) expect(determinant(matrixOf(id))).toBe(1);
   });
 
   it('reaches six matrices by two paths each, by the braid relations', () => {
     // L R⁻¹ L = R⁻¹ L R⁻¹ and R L⁻¹ R = L⁻¹ R L⁻¹, and their consequences
     const byMatrix = new Map();
     for (const id of allIds) {
-      const key = matrixOfPath(id).join(',');
+      const key = matrixOf(id).join(',');
       byMatrix.set(key, [...(byMatrix.get(key) ?? []), id]);
     }
     const groups = [...byMatrix.values()].filter((g) => g.length > 1).map((g) => g.sort());
@@ -117,6 +127,35 @@ describe('matrixOfPath', () => {
     groups.forEach((g) => expect(g).toHaveLength(2));
     expect(groups).toContainEqual(['LrL', 'rLr']);
     expect(groups).toContainEqual(['RlR', 'lRl']);
+  });
+});
+
+describe('matrixOfPath on the left (Calkin-Wilf)', () => {
+  it('multiplies each new move on the left', () => {
+    expect(matrixOfPath('LR', true)).toEqual([2, 1, 1, 1]); // R·L
+    expect(matrixOfPath('RL', true)).toEqual([1, 1, 1, 2]); // L·R
+  });
+
+  it('agrees with the right side for a single move', () => {
+    for (const { key, matrix } of GENERATORS) expect(matrixOfPath(key, true)).toEqual(matrix);
+  });
+
+  it('is the right-side matrix of the reversed path', () => {
+    for (const id of allIds) {
+      expect(matrixOfPath(id, true)).toEqual(matrixOfPath(reversePath(id), false));
+    }
+  });
+
+  it.each([
+    ['', [1, 1]],
+    ['L', [1, 2]],
+    ['R', [2, 1]],
+    ['LL', [1, 3]],
+    ['LR', [3, 2]],
+    ['RL', [2, 3]],
+    ['RR', [3, 1]],
+  ])('gives the Calkin-Wilf rational for the path %j', (path, expected) => {
+    expect(sums(matrixOfPath(path, true))).toEqual(expected);
   });
 });
 
@@ -227,30 +266,63 @@ describe('geometry', () => {
 describe('resolve', () => {
   it('is the id itself when the center is the identity', () => {
     for (const id of allIds) {
-      expect(resolve(id, '')).toEqual({ path: id, matrix: matrixOfPath(id) });
+      expect(resolve(id, '', false)).toEqual({ path: id, matrix: matrixOf(id), left: false });
     }
   });
 
+  it('records which side it was built on', () => {
+    expect(resolve('L', '', false).left).toBe(false);
+    expect(resolve('L', '', true).left).toBe(true);
+  });
+
   it('cancels moves against the center', () => {
-    expect(resolve('r', 'R')).toEqual({ path: '', matrix: IDENTITY });
-    expect(resolve('lR', 'RL').path).toBe('RR');
+    for (const left of [false, true]) {
+      expect(resolve('r', 'R', left)).toEqual({ path: '', matrix: IDENTITY, left });
+    }
+    expect(resolve('lR', 'RL', false).path).toBe('RR');
   });
 
   it('appends moves that do not cancel', () => {
-    expect(resolve('LR', 'RL').path).toBe('RLLR');
-    expect(resolve('L', 'R').matrix).toEqual([2, 1, 1, 1]);
+    expect(resolve('LR', 'RL', false).path).toBe('RLLR');
+    expect(resolve('L', 'R', false).matrix).toEqual([2, 1, 1, 1]);
   });
 
-  it("multiplies the center's matrix by the box's, even where moves cancel", () => {
+  it("multiplies the center's matrix by the box's on the right, even where moves cancel", () => {
     const center = 'RL';
     for (const id of allIds) {
-      expect(resolve(id, center).matrix)
-        .toEqual(multiply(matrixOfPath(center), matrixOfPath(id)));
+      expect(resolve(id, center, false).matrix)
+        .toEqual(multiply(matrixOfPath(center, false), matrixOfPath(id, false)));
+    }
+  });
+
+  it("multiplies the box's matrix by the center's on the left, even where moves cancel", () => {
+    const center = 'RL';
+    for (const id of allIds) {
+      expect(resolve(id, center, true).matrix)
+        .toEqual(multiply(matrixOfPath(id, true), matrixOfPath(center, true)));
     }
   });
 
   it('always gives a reduced path', () => {
-    for (const id of allIds) expect(resolve(id, 'RLr').path).not.toMatch(/Ll|lL|Rr|rR/);
+    for (const id of allIds) expect(resolve(id, 'RLr', false).path).not.toMatch(/Ll|lL|Rr|rR/);
+  });
+});
+
+describe('inDirection', () => {
+  it('lights every box for both', () => {
+    for (const id of allIds) expect(inDirection(id, 'both')).toBe(true);
+  });
+
+  it('lights the L and R half for down, and the inverse half for up', () => {
+    expect(allIds.filter((id) => inDirection(id, 'down'))).toHaveLength(15);
+    expect(allIds.filter((id) => inDirection(id, 'up'))).toHaveLength(15);
+  });
+
+  it('lights the center in both, and mixed boxes in neither', () => {
+    expect(inDirection('', 'down')).toBe(true);
+    expect(inDirection('', 'up')).toBe(true);
+    expect(inDirection('Lr', 'down')).toBe(false);
+    expect(inDirection('Lr', 'up')).toBe(false);
   });
 });
 
@@ -267,7 +339,7 @@ describe('rationals (the column sums)', () => {
     ['r', [0, 1]],
     ['ll', [1, -1]],  // signs are not normalized
   ])('the path %j has value %j', (path, expected) => {
-    expect(sums(matrixOfPath(path))).toEqual(expected);
+    expect(sums(matrixOf(path))).toEqual(expected);
   });
 });
 
@@ -315,21 +387,29 @@ describe('continuedFractionTerms', () => {
     ['r', [0]],
     ['LrL', [0, 1, -1, 2]],
   ])('the path %j has terms %j', (path, expected) => {
-    expect(continuedFractionTerms(path)).toEqual(expected);
+    expect(continuedFractionTerms(path, false)).toEqual(expected);
+  });
+
+  it('reads a left path newest move first', () => {
+    expect(continuedFractionTerms('LR', true)).toEqual([1, 2]);       // 3/2
+    expect(continuedFractionTerms('LR', false)).toEqual([0, 1, 2]);   // 2/3
+    expect(continuedFractionTerms('', true)).toEqual([1]);
   });
 
   it('is the path terms with 1 added to the last one', () => {
     for (const id of nonRoot) {
       const expected = pathTerms(id);
       expected[expected.length - 1] += 1;
-      expect(continuedFractionTerms(id)).toEqual(expected);
+      expect(continuedFractionTerms(id, false)).toEqual(expected);
     }
   });
 
-  it("evaluates to the box's rational wherever that is finite", () => {
-    for (const id of allIds) {
-      const [p, q] = sums(matrixOfPath(id));
-      if (q !== 0) expect(evaluate(continuedFractionTerms(id))).toBeCloseTo(p / q);
+  it("evaluates to the box's rational wherever that is finite, on either side", () => {
+    for (const left of [false, true]) {
+      for (const id of allIds) {
+        const [p, q] = sums(matrixOfPath(id, left));
+        if (q !== 0) expect(evaluate(continuedFractionTerms(id, left))).toBeCloseTo(p / q);
+      }
     }
   });
 });
@@ -349,12 +429,12 @@ describe('dyadicValue', () => {
     ['ll', { n: -1, k: 0 }],       // 1 over -1 is the integer -1
     ['l', { infinity: 1 }],
   ])('the path %j has value %j', (path, expected) => {
-    expect(dyadicValue(matrixOfPath(path))).toEqual(expected);
+    expect(dyadicValue(matrixOf(path))).toEqual(expected);
   });
 
   it('is in lowest terms', () => {
     for (const id of allIds) {
-      const dyadic = dyadicValue(matrixOfPath(id));
+      const dyadic = dyadicValue(matrixOf(id));
       if (dyadic.infinity === undefined && dyadic.k > 0) {
         expect(Math.abs(dyadic.n) % 2).toBe(1);
       }
@@ -365,7 +445,7 @@ describe('dyadicValue', () => {
     // a box's bounds are its columns: right (a, c) and left (b, d)
     const inside = nonRoot.filter((id) => /^[LR]+$/.test(id));
     for (const id of inside) {
-      const [a, b, c, d] = matrixOfPath(id);
+      const [a, b, c, d] = matrixOf(id);
       if (c !== 0 && d !== 0) {
         const right = toNumber(dyadicValue([a, 0, c, 0]));
         const left = toNumber(dyadicValue([b, 0, d, 0]));
@@ -405,7 +485,7 @@ describe('christoffelWord', () => {
 
   it('takes |u| steps across and |v| steps up, for every box', () => {
     for (const id of allIds) {
-      const [u, v] = sums(matrixOfPath(id));
+      const [u, v] = sums(matrixOf(id));
       const word = christoffelWord(u, v).letters;
       expect(word.filter((l) => l.letter === 'x')).toHaveLength(Math.abs(u));
       expect(word.filter((l) => l.letter === 'y')).toHaveLength(Math.abs(v));
@@ -428,46 +508,5 @@ describe('christoffelWord', () => {
       letters: [{ letter: 'y', negative: true }, { letter: 'x', negative: false }],
       split: 1,
     });
-  });
-});
-
-describe('inDirection', () => {
-  it('lights every box for both', () => {
-    for (const id of allIds) expect(inDirection(id, 'both')).toBe(true);
-  });
-
-  it('lights the L and R half for down, and the inverse half for up', () => {
-    expect(allIds.filter((id) => inDirection(id, 'down'))).toHaveLength(15);
-    expect(allIds.filter((id) => inDirection(id, 'up'))).toHaveLength(15);
-  });
-
-  it('lights the center in both, and mixed boxes in neither', () => {
-    expect(inDirection('', 'down')).toBe(true);
-    expect(inDirection('', 'up')).toBe(true);
-    expect(inDirection('Lr', 'down')).toBe(false);
-    expect(inDirection('Lr', 'up')).toBe(false);
-  });
-});
-
-describe('sides', () => {
-  it('multiplies a new move on the right or on the left', () => {
-    expect(matrixOfPath('LR', 'right')).toEqual([1, 1, 1, 2]);
-    expect(matrixOfPath('LR', 'left')).toEqual([2, 1, 1, 1]); // R·L
-  });
-
-  it('gives the Calkin-Wilf rationals on the left', () => {
-    expect(sums(matrixOfPath('LR', 'left'))).toEqual([3, 2]);
-    expect(sums(matrixOfPath('RL', 'left'))).toEqual([2, 3]);
-  });
-
-  it('puts the box on the left of the center on the left side', () => {
-    const center = 'RL';
-    expect(resolve('R', center, 'left').matrix)
-      .toEqual(multiply(matrixOfPath('R', 'left'), matrixOfPath(center, 'left')));
-  });
-
-  it('reads a left path newest move first', () => {
-    expect(continuedFractionTerms('LR', 'left')).toEqual([1, 2]); // 3/2
-    expect(continuedFractionTerms('LR', 'right')).toEqual([0, 1, 2]); // 2/3
   });
 });
