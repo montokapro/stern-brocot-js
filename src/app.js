@@ -103,6 +103,7 @@ const directionMenu = document.getElementById('direction');
 const depthMenu = document.getElementById('depth');
 const explainButton = document.getElementById('explain');
 const leftButton = document.getElementById('left');
+const resetButton = document.getElementById('reset');
 
 viewMenu.replaceChildren(...VIEWS.map(({ slug, name }) => new Option(name, slug)));
 directionMenu.replaceChildren(...DIRECTIONS.map(({ value, name }) => new Option(name, value)));
@@ -202,6 +203,7 @@ function syncControls() {
   explainButton.setAttribute('aria-pressed', explaining());
   explainButton.toggleAttribute('data-held', spaceHeld && !state.explain);
   leftButton.setAttribute('aria-pressed', state.left);
+  resetButton.disabled = state.center === '';
 }
 
 // ---------- state changes ----------
@@ -280,6 +282,10 @@ explainButton.addEventListener('click', () => {
 leftButton.addEventListener('click', () => {
   update({ left: !state.left });
   leftButton.blur();
+});
+resetButton.addEventListener('click', () => {
+  update({ center: '' });
+  resetButton.blur();
 });
 
 // Tapping or clicking a box moves the center there. Boxes dimmed by the current direction
