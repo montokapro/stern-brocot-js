@@ -5,7 +5,7 @@ import { describe, it, expect } from 'vitest';
 import {
   IDENTITY, GENERATORS, multiply, determinant, extend, matrixOfPath, ids, geometry, resolve,
   inDirection, pathRuns, pathTerms, continuedFractionTerms, dyadicValue, christoffelWord,
-  ribbon, trail
+  ribbon, trail, ribbonBetween, stepId, stepIds, geometryDuring, inverseKey
 } from '../src/logic.js';
 
 // ---------- fixtures ----------
@@ -552,5 +552,80 @@ describe('ribbon', () => {
 
   it('tapers: the next link, between boxes half the size, is half as big', () => {
     expect(ribbon('r', 'rl', space)).toEqual([[-15, -12], [-18, -14], [-10.5, -18], [-9, -17]]);
+  });
+});
+
+describe('stepId', () => {
+  it.each([
+    ['', 'R', 'r'],    // the old center is now behind you
+    ['R', 'R', ''],    // the box you stepped to is the new center
+    ['RL', 'R', 'L'],
+    ['L', 'R', 'rL'],
+  ])('the box %j after a step to %j is %j', (id, move, expected) => {
+    expect(stepId(id, move)).toBe(expected);
+  });
+
+  it('is undone by stepping back', () => {
+    for (const move of ['L', 'R', 'l', 'r']) {
+      for (const id of allIds) expect(stepId(stepId(id, move), inverseKey(move))).toBe(id);
+    }
+  });
+});
+
+describe('stepIds', () => {
+  it('has the old ball and the boxes one level past its edge that the step brings in', () => {
+    const set = stepIds(3, 'R');
+    expect(set).toHaveLength(53 + 27);
+    expect(set.every((id) => id.length <= 4)).toBe(true);
+  });
+
+  it('contains exactly the new ball once stepped', () => {
+    const after = stepIds(3, 'R').map((id) => stepId(id, 'R')).filter((id) => id.length <= 3);
+    expect(after).toHaveLength(allIds.length);
+    expect(new Set(after)).toEqual(new Set(allIds));
+  });
+});
+
+describe('geometryDuring', () => {
+  const fields = ['x', 'y', 'w', 'h'];
+
+  it('starts at the layout before the step and ends at the layout after it', () => {
+    for (const move of ['L', 'R', 'l', 'r']) {
+      for (const id of stepIds(3, move)) {
+        const start = geometryDuring(id, move, 0, SPACE);
+        const end = geometryDuring(id, move, 1, SPACE);
+        for (const f of fields) {
+          expect(start[f]).toBeCloseTo(geometry(id, SPACE)[f]);
+          expect(end[f]).toBeCloseTo(geometry(stepId(id, move), SPACE)[f]);
+        }
+      }
+    }
+  });
+
+  it('changes a size by the same ratio at every point of the step', () => {
+    // geometric, not linear: halfway is the geometric mean of the two sizes
+    const mid = geometryDuring('RL', 'R', 0.5, SPACE);
+    expect(mid.w).toBeCloseTo(Math.sqrt(geometry('RL', SPACE).w * geometry('L', SPACE).w));
+  });
+
+  it('keeps every box meeting its parent corner to corner throughout the step', () => {
+    for (const t of [0, 0.25, 0.5, 0.75, 1]) {
+      for (const id of stepIds(3, 'R').filter((i) => i.length > 0)) {
+        const g = generator(id.slice(-1));
+        const p = geometryDuring(id.slice(0, -1), 'R', t, SPACE);
+        const c = geometryDuring(id, 'R', t, SPACE);
+        expect(p.x + g.dx * p.w / 2).toBeCloseTo(c.x - g.dx * c.w / 2);
+        expect(p.y + g.dy * p.h / 2).toBeCloseTo(c.y - g.dy * c.h / 2);
+      }
+    }
+  });
+});
+
+describe('ribbonBetween', () => {
+  it('links the same four points whichever box is called the parent', () => {
+    const near = geometry('', SPACE);
+    const far = geometry('r', SPACE);
+    const sorted = (quad) => quad.map((point) => point.join(',')).sort();
+    expect(sorted(ribbonBetween(near, far, 'r'))).toEqual(sorted(ribbonBetween(far, near, 'R')));
   });
 });

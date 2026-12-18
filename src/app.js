@@ -1,7 +1,10 @@
 // Rendering and interaction. The math and geometry come from logic.js and labels.js, and the
 // URL handling from url.js; this file wires them to the page.
 
-import { extend, geometry, ids, inDirection, resolve, ribbon, trail } from './logic.js';
+import {
+  extend, geometry, geometryDuring, ids, inDirection, inverseKey, resolve, ribbon,
+  ribbonBetween, stepId, stepIds, trail,
+} from './logic.js';
 import { parseState, serializeState } from './url.js';
 
 import {
@@ -21,6 +24,8 @@ const FILL = 0.8;           // fraction of its box a label may occupy
 const BASE_FONT_SIZE = 100; // only used for measuring; the result doesn't depend on it
 const URL_DELAY = 250;      // ms of quiet before the URL is rewritten. Key repeat would
                             // otherwise exceed Safari's limit on replaceState calls
+const STEP_MS = 300;        // how long one step of the center takes
+const DIM = 0.25;           // opacity of a box outside the active direction
 
 // A view is a name, a slug for the URL, a function from a node to MathML, and one that
 // explains that label. The menu picks the view; holding Space shows the explanation.
@@ -60,8 +65,8 @@ const MOVES = {
 };
 const HOLD_KEYS = { ArrowDown: 'down', ArrowUp: 'up' };
 
-// What the URL falls back to. `left` is which side a new move multiplies on: false is
-// Stern-Brocot, true is Calkin-Wilf. A preset is a URL: Stern-Brocot is
+// What the URL falls back to. `left` is which end of the path a new move joins: false is the
+// back (Stern-Brocot), true is the front (Calkin-Wilf). A preset is a URL: Stern-Brocot is
 // ?view=rationals&dir=down&depth=3&path=&explain=false&left=false
 const DEFAULTS = {
   view: 'paths', direction: 'both', depth: 3, center: '', explain: false, left: false,
@@ -70,7 +75,7 @@ const DEFAULTS = {
 // ---------- state ----------
 
 // The persistent settings, which are the ones the URL carries. Everything below the next
-// block is derived from them, or is transient (held keys).
+// block is derived from them, or is transient (held keys, an animation in progress).
 let state = parseState(location.search, {
   views: VIEWS.map(({ slug }) => slug),
   maxDepth: MAX_DEPTH,
@@ -85,19 +90,19 @@ const resolveAll = (center, left) =>
 // identity and never change when you move. They change with the depth and the side.
 let explainNodes = resolveAll('', state.left);
 
-let nodes = resolveAll(state.center, state.left); // what each box shows, for the current center
-let boxes = [];                                   // where each box goes: { id, x, y, w, h }
-
-const trailOf = () => trail(state.center, state.left, state.depth);
-let trailIds = trailOf();   // the boxes on the way back to the identity, center first
-let space = { width: 0, height: 0 };   // the SVG's size, set when the boxes are laid out
+let nodes = resolveAll(state.center, state.left);         // what each box shows
+let trailIds = trail(state.center, state.left, state.depth); // the way back, center first
+let space = { width: 0, height: 0 };  // the SVG's size in pixels, which the boxes divide
+let boxes = [];                       // where each box goes: { id, x, y, w, h }
+let animating = false;                // true while the center is stepping
 
 // Transient: only while a key is down. A held key overrides the setting underneath it.
-const held = [];                                  // held directions, most recent last
+const held = [];                      // held directions, most recent last
 let spaceHeld = false;
 
 const direction = () => held[held.length - 1] ?? state.direction;
 const explaining = () => state.explain || spaceHeld;
+const currentView = () => VIEWS.find(({ slug }) => slug === state.view);
 
 // ---------- scene ----------
 
@@ -115,33 +120,39 @@ depthMenu.replaceChildren(
   ...Array.from({ length: MAX_DEPTH }, (_, i) => new Option(`Depth ${i + 1}`, i + 1)),
 );
 
-function svgEl(tag, attrs = {}) {
+function svgEl(tag, attrs) {
   const el = document.createElementNS(SVG_NS, tag);
   for (const [name, val] of Object.entries(attrs)) el.setAttribute(name, val);
   return el;
 }
 
+// The trail goes beneath the boxes, which are filled, so only the parts outside them show.
 const trailLayer = svgEl('g', { class: 'trail', 'pointer-events': 'none' });
-const boxLayer = svgEl('g');
-const labelLayer = svgEl('g', { 'pointer-events': 'none' }); // taps fall through to the boxes
-svg.append(trailLayer, boxLayer, labelLayer);
+const boxLayer = svgEl('g', {});
+svg.append(trailLayer, boxLayer);
 
-// ---------- labels ----------
+// ---------- boxes ----------
 
-// A foreignObject the size of the box, holding one label. One function serves every view.
-function mathLabel(box, markup) {
+// One box: a rect and its label, drawn at size w × h centered on the group's origin, so
+// placing it and resizing it is only a transform on the group. `id` is the box's id once it
+// is at rest, which is what a click on it means.
+function buildBox(id, markup, w, h) {
+  const rect = svgEl('rect', {
+    class: 'box', 'data-id': id,
+    x: -w / 2, y: -h / 2, width: w, height: h, rx: Math.min(w, h) * CORNER,
+  });
   const slot = svgEl('foreignObject', {
-    x: box.x - box.w / 2, y: box.y - box.h / 2, width: box.w, height: box.h,
+    x: -w / 2, y: -h / 2, width: w, height: h, 'pointer-events': 'none',
   });
   slot.innerHTML = `<div class="math">${markup}</div>`;
-  return slot;
+  return svgEl('g', {}).appendChild(rect).parentNode.appendChild(slot).parentNode;
 }
 
 // Sets each label's font size so its <math> fills FILL of its box, whatever the label is.
 // It needs the boxes to be in the document, so call it after appending. All the writes and
 // then all the reads, so the browser lays the page out once and not once per box.
 function fitLabels() {
-  const slots = [...labelLayer.querySelectorAll('foreignObject')];
+  const slots = [...boxLayer.querySelectorAll('foreignObject')];
   const text = slots.map((slot) => slot.querySelector('.math'));
   text.forEach((el) => { el.style.fontSize = `${BASE_FONT_SIZE}px`; });
   const sizes = slots.map((slot) => [
@@ -155,42 +166,50 @@ function fitLabels() {
   });
 }
 
-// ---------- rendering ----------
+// ---------- drawing a frame at rest ----------
 
-function renderBoxes() {
-  boxLayer.replaceChildren(...boxes.map((box) => svgEl('rect', {
-    class: 'box',
-    'data-id': box.id,
-    x: box.x - box.w / 2, y: box.y - box.h / 2, width: box.w, height: box.h,
-    rx: Math.min(box.w, box.h) * CORNER,
-  })));
-}
+// A box outside the active direction dims, unless it is on the trail back to the identity.
+const dimmed = (id, active, onTrail) => !inDirection(id, active) && !onTrail.includes(id);
 
-// One quadrilateral per link on the trail, drawn beneath the white boxes so only the parts
-// outside them show. Where boxes meet corner to corner, that is a bow-tie at each corner.
-function renderTrail() {
-  trailLayer.replaceChildren(...trailIds.slice(1).map((id, i) => svgEl('polygon', {
-    points: ribbon(trailIds[i], id, space).map((point) => point.join(',')).join(' '),
-  })));
-}
-
-// Dims every box outside the active direction, along with its label. Both layers are built
-// from `boxes` in the same order, so they line up by index.
-function applyDim() {
+// Positions and dims the boxes. Group i is box i, because both are built from `boxes`.
+function placeBoxes() {
   const active = direction();
-  boxes.forEach(({ id }, i) => {
-    const dim = !inDirection(id, active) && !trailIds.includes(id);
-    boxLayer.children[i]?.classList.toggle('dim', dim);
-    labelLayer.children[i]?.classList.toggle('dim', dim);
+  boxes.forEach(({ id, x, y }, i) => {
+    const group = boxLayer.children[i];
+    if (!group) return;
+    const dim = dimmed(id, active, trailIds);
+    group.setAttribute('transform', `translate(${x} ${y})`);
+    group.setAttribute('opacity', dim ? DIM : 1);
+    group.classList.toggle('dim', dim);
   });
 }
 
-function renderLabels() {
-  const { label, explanation } = VIEWS.find(({ slug }) => slug === state.view);
+function renderBoxes() {
+  const { label, explanation } = currentView();
   const [data, describe] = explaining() ? [explainNodes, explanation] : [nodes, label];
-  labelLayer.replaceChildren(...boxes.map((box) => mathLabel(box, describe(data.get(box.id)))));
+  boxLayer.replaceChildren(
+    ...boxes.map(({ id, w, h }) => buildBox(id, describe(data.get(id)), w, h)),
+  );
   fitLabels();
-  applyDim();
+  placeBoxes();
+}
+
+const pointsOf = (quad) => quad.map((point) => point.join(',')).join(' ');
+
+// One quadrilateral per link on the trail, drawn beneath the boxes so only the parts outside
+// them show. Where boxes meet corner to corner, that is a bow-tie at each corner.
+function renderTrail() {
+  trailLayer.replaceChildren(...trailIds.slice(1).map((id, i) => svgEl('polygon', {
+    points: pointsOf(ribbon(trailIds[i], id, space)),
+  })));
+}
+
+// Redraws the frame at rest, unless a step is animating: the animation is drawing the boxes,
+// and when it ends it draws everything from the current state.
+function redraw() {
+  if (animating) return;
+  renderBoxes();
+  renderTrail();
 }
 
 // Lays the boxes out in the SVG's own pixels, so the space they divide is exactly the space
@@ -201,24 +220,101 @@ function render() {
   space = { width, height };
   boxes = boxIds.map((id) => ({ id, ...geometry(id, space) }));
   svg.setAttribute('viewBox', `${-width / 2} ${-height / 2} ${width} ${height}`);
-  renderBoxes();
-  renderTrail();
-  renderLabels();
+  redraw();
 }
 
-// The controls show the effective state: a held key shows through, and releasing it falls
-// back to the setting underneath. The view menu is never affected by a held key.
-// `data-held` marks a control that is only showing a held key, drawn differently from a
-// latched one.
-function syncControls() {
-  viewMenu.value = state.view;
-  depthMenu.value = state.depth;
-  directionMenu.value = direction();
-  directionMenu.toggleAttribute('data-held', held.length > 0);
-  explainButton.setAttribute('aria-pressed', explaining());
-  explainButton.toggleAttribute('data-held', spaceHeld && !state.explain);
-  leftButton.setAttribute('aria-pressed', state.left);
-  resetButton.disabled = state.center === '';
+function applyDim() {
+  if (!animating) placeBoxes();
+}
+
+// ---------- the animation ----------
+
+const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const smoothstep = (t) => t * t * (3 - 2 * t);
+
+// Animates the center stepping to its neighbor `move`, and resolves when it ends. It builds
+// every box that is visible before the step, after it, or both, at the size it ends at, and
+// then only changes each one's transform and opacity.
+function animateStep(move) {
+  if (reducedMotion()) return Promise.resolve();
+
+  const { depth, left } = state;
+  const centerAfter = extend(state.center, move, left);
+  const nodesAfter = resolveAll(centerAfter, left);
+  const trailAfter = trail(centerAfter, left, depth);
+  const active = direction();
+  const { label, explanation } = currentView();
+  const [dataBefore, dataAfter, describe] = explaining()
+    ? [explainNodes, explainNodes, explanation]
+    : [nodes, nodesAfter, label];
+  const opacityOf = (id, onTrail) => (dimmed(id, active, onTrail) ? DIM : 1);
+
+  // Each box by its id before the step. One that is only past the old edge fades in; one that
+  // ends up past the new edge fades out.
+  const entries = stepIds(depth, move).map((oldId) => {
+    const newId = stepId(oldId, move);
+    const wasThere = oldId.length <= depth;
+    const willBeThere = newId.length <= depth;
+    const { w, h } = geometry(newId, space);
+    const markup = describe(wasThere ? dataBefore.get(oldId) : dataAfter.get(newId));
+    return {
+      oldId,
+      w,
+      group: buildBox(newId, markup, w, h),
+      from: wasThere ? opacityOf(oldId, trailIds) : 0,
+      to: willBeThere ? opacityOf(newId, trailAfter) : 0,
+    };
+  });
+
+  // The links of the trail before and after, by their boxes' ids before the step. Each link
+  // is two boxes, one id a letter longer than the other. A link in both stays; one only in the
+  // old trail fades out, and one only in the new trail fades in.
+  const backToOld = (id) => stepId(id, inverseKey(move));
+  const pairsOf = (list, toOld) => list.slice(1).map((id, i) => [toOld(list[i]), toOld(id)]);
+  const keyOf = ([a, b]) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+  const oldLinks = new Map(pairsOf(trailIds, (id) => id).map((pair) => [keyOf(pair), pair]));
+  const newLinks = new Map(pairsOf(trailAfter, backToOld).map((pair) => [keyOf(pair), pair]));
+  const links = [...new Set([...oldLinks.keys(), ...newLinks.keys()])].map((key) => ({
+    pair: oldLinks.get(key) ?? newLinks.get(key),
+    from: oldLinks.has(key) ? 1 : 0,
+    to: newLinks.has(key) ? 1 : 0,
+    polygon: svgEl('polygon', {}),
+  }));
+
+  trailLayer.replaceChildren(...links.map((link) => link.polygon));
+  boxLayer.replaceChildren(...entries.map((entry) => entry.group));
+  fitLabels();
+
+  // t runs from 0 to 1 through the step.
+  const frame = (t) => {
+    const at = (id) => geometryDuring(id, move, t, space);
+    for (const entry of entries) {
+      const g = at(entry.oldId);
+      entry.group.setAttribute('transform', `translate(${g.x} ${g.y}) scale(${g.w / entry.w})`);
+      entry.group.setAttribute('opacity', entry.from + (entry.to - entry.from) * t);
+    }
+    for (const link of links) {
+      const [a, b] = link.pair;
+      const [parent, child] = b.length > a.length ? [a, b] : [b, a];
+      link.polygon.setAttribute(
+        'points',
+        pointsOf(ribbonBetween(at(parent), at(child), child.slice(-1))),
+      );
+      link.polygon.setAttribute('opacity', link.from + (link.to - link.from) * t);
+    }
+  };
+
+  frame(0);
+  return new Promise((done) => {
+    const start = performance.now();
+    const tick = (now) => {
+      const progress = Math.min(1, Math.max(0, (now - start) / STEP_MS));
+      frame(smoothstep(progress));
+      if (progress < 1) requestAnimationFrame(tick);
+      else done();
+    };
+    requestAnimationFrame(tick);
+  });
 }
 
 // ---------- state changes ----------
@@ -235,8 +331,24 @@ function writeUrl() {
   }, URL_DELAY);
 }
 
+// The controls show the effective state: a held key shows through, and releasing it falls
+// back to the setting underneath. The view menu is never affected by a held key.
+// `data-held` marks a control that is only showing a held key, drawn differently from a
+// latched one.
+function syncControls() {
+  viewMenu.value = state.view;
+  depthMenu.value = state.depth;
+  directionMenu.value = direction();
+  directionMenu.toggleAttribute('data-held', held.length > 0);
+  explainButton.setAttribute('aria-pressed', explaining());
+  explainButton.toggleAttribute('data-held', spaceHeld && !state.explain);
+  leftButton.setAttribute('aria-pressed', state.left);
+  resetButton.disabled = state.center === '' || animating;
+}
+
 // The one way persistent settings change: it redraws only what the change affects, brings
-// the controls up to date, and schedules the URL write.
+// the controls up to date, and schedules the URL write. While a step is animating it only
+// changes the state: the animation ends by drawing everything from it.
 function update(changes) {
   const before = state;
   state = { ...state, ...changes };
@@ -246,27 +358,56 @@ function update(changes) {
 
   if (depthChanged) boxIds = ids(state.depth);
   if (depthChanged || leftChanged) explainNodes = resolveAll('', state.left);
-  if (depthChanged || centerChanged || leftChanged) nodes = resolveAll(state.center, state.left);
-  if (depthChanged || centerChanged || leftChanged) trailIds = trailOf();
-  
-  if (depthChanged) {
-    render();                                             // a new set of boxes
-  } else if (
-    centerChanged || leftChanged || state.view !== before.view || state.explain !== before.explain
-  ) {
-    if (centerChanged || leftChanged) renderTrail();
-    renderLabels();                                       // the boxes don't depend on these
+  if (depthChanged || centerChanged || leftChanged) {
+    nodes = resolveAll(state.center, state.left);
+    trailIds = trail(state.center, state.left, state.depth);
   }
-  if (state.direction !== before.direction) applyDim();
+
+  if (!animating) {
+    if (depthChanged) {
+      render();                                           // a new set of boxes
+    } else if (
+      centerChanged || leftChanged || state.view !== before.view || state.explain !== before.explain
+    ) {
+      redraw();                                           // the boxes don't depend on these
+    }
+    if (state.direction !== before.direction) applyDim();
+  }
 
   syncControls();
   writeUrl();
 }
 
+// Records that the center has stepped to its neighbor `move`, without drawing anything.
+function commitStep(move) {
+  state = { ...state, center: extend(state.center, move, state.left) };
+  nodes = resolveAll(state.center, state.left);
+  trailIds = trail(state.center, state.left, state.depth);
+  writeUrl();
+}
+
+// Moves the center along `moves`, one step at a time, each one animated. Input that would
+// move it is ignored until this finishes, so a held key steps once per animation.
+async function walk(moves) {
+  if (animating || moves === '') return;
+  animating = true;
+  syncControls();
+  try {
+    for (const move of moves) {
+      await animateStep(move);
+      commitStep(move);
+    }
+  } finally {
+    animating = false;
+    render();
+    syncControls();
+  }
+}
+
 function setSpaceHeld(value) {
   if (spaceHeld === value) return; // key repeat while Space is held does nothing
   spaceHeld = value;
-  renderLabels();
+  redraw();
   syncControls();
 }
 
@@ -301,20 +442,21 @@ leftButton.addEventListener('click', () => {
   leftButton.blur();
 });
 resetButton.addEventListener('click', () => {
-  update({ center: '' });
+  update({ center: '' }); // a jump, not a walk: a long path would take many steps
   resetButton.blur();
 });
 
-// Tapping or clicking a box moves the center there. Boxes dimmed by the current direction
-// are not available, and do nothing.
+// Tapping or clicking a box walks the center to it. Boxes dimmed by the current direction are
+// not available, except those on the trail back to the identity, which is how you backtrack.
 boxLayer.addEventListener('click', (event) => {
   const { id } = event.target.dataset;
-  if (id === undefined || !(inDirection(id, direction()) || trailIds.includes(id))) return;
-  update({ center: resolve(id, state.center, state.left).path });
+  if (id === undefined || animating) return;
+  if (!inDirection(id, direction()) && !trailIds.includes(id)) return;
+  walk(id);
 });
 
 new ResizeObserver(render).observe(svg); // also fires once at start
-document.fonts.ready.then(fitLabels);    // the math font loads late; measure again once it has
+document.fonts.ready.then(() => { if (!animating) fitLabels(); }); // the math font loads late
 syncControls();
 
 document.addEventListener('keydown', (event) => {
@@ -335,7 +477,7 @@ document.addEventListener('keydown', (event) => {
   const move = MOVES[direction()]?.[event.key]; // in Both there is no entry, so nothing moves
   if (!move) return;
   event.preventDefault();
-  update({ center: extend(state.center, move) });
+  walk(move);
 });
 
 document.addEventListener('keyup', (event) => {

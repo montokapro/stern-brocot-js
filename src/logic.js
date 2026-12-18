@@ -36,7 +36,8 @@ export const GENERATORS = [
 const GENERATOR_BY_KEY = Object.fromEntries(GENERATORS.map((g) => [g.key, g]));
 
 // A move's inverse is the same letter in the other case: L ↔ l, R ↔ r.
-const inverseKey = (key) => (key === key.toUpperCase() ? key.toLowerCase() : key.toUpperCase());
+export const inverseKey = (key) =>
+  (key === key.toUpperCase() ? key.toLowerCase() : key.toUpperCase());
 
 // Adds one move to a path: on the front if `left`, else on the back. The move cancels against
 // the move it lands next to when they are inverses.
@@ -71,16 +72,10 @@ export function ids(depth) {
   return all;
 }
 
-// 2. Where a box goes, from its id and the space alone. The space is divided into thirds: the
-// root fills the middle third in each direction. Each step halves the size and meets the
-// parent corner to corner, so the centres move at most 0.75 + 0.375 + ... = 1.5 root widths
-// from the middle. At infinite depth that is exactly the edge of the space, so the margin fits
-// every descendant. The aspect ratio is whatever the space's is.
-export function geometry(id, { width, height }) {
-  let x = 0;
-  let y = 0;
-  let w = width / 3;
-  let h = height / 3;
+// Walks the moves in `id` from a root box. Each move goes to the corner of the current box
+// and halves the size, so a child meets its parent corner to corner.
+function chain(id, root) {
+  let { x, y, w, h } = root;
   for (const key of id) {
     const g = GENERATOR_BY_KEY[key];
     x += g.dx * (w + w / 2) / 2;
@@ -89,6 +84,15 @@ export function geometry(id, { width, height }) {
     h /= 2;
   }
   return { x, y, w, h };
+}
+
+// 2. Where a box goes, from its id and the space alone. The space is divided into thirds: the
+// root fills the middle third in each direction. Each step halves the size and meets the
+// parent corner to corner, so the centres move at most 0.75 + 0.375 + ... = 1.5 root widths
+// from the middle. At infinite depth that is exactly the edge of the space, so the margin fits
+// every descendant. The aspect ratio is whatever the space's is.
+export function geometry(id, { width, height }) {
+  return chain(id, { x: 0, y: 0, w: width / 3, h: height / 3 });
 }
 
 // 3. What a box shows when the center is at path `center`: the box's moves added to the
@@ -110,6 +114,78 @@ export function inDirection(id, direction) {
   if (direction === 'down') return /^[LR]*$/.test(id);
   if (direction === 'up') return /^[lr]*$/.test(id);
   return true;
+}
+
+// ---------- the trail ----------
+
+// The boxes on the way back to the identity, as ids: the center '' first, then each box you
+// reach by undoing the newest move, then the one before, up to `depth` links. On the right
+// side the newest move is the last letter of the path, and on the left it is the first, and
+// either way undoing it is its inverse.
+export function trail(path, left, depth) {
+  const newestFirst = left ? [...path] : [...path].reverse();
+  const undo = newestFirst.map(inverseKey).join('');
+  return Array.from({ length: Math.min(undo.length, depth) + 1 }, (_, i) => undo.slice(0, i));
+}
+
+// The quadrilateral linking a box to its child, as four [x, y] points in the order to draw
+// them, given both boxes' geometry and the move into the child. Two points lie in the parent,
+// at (w/4, 0) and (0, h/4) from its center on the side the child is on. Two lie in the child, at
+// (w/4, 0) and (0, h/4) from its center on the side the parent is on. The child is half the
+// size, so the far end is half the width of the near one. The parent's x-point joins the
+// child's y-point and the other way round, which keeps the quadrilateral convex. Swapping the
+// two boxes and using the inverse move gives the same four points.
+export function ribbonBetween(parent, child, move) {
+  const { dx, dy } = GENERATOR_BY_KEY[move];
+  return [
+    [parent.x + dx * parent.w / 4, parent.y],
+    [parent.x, parent.y + dy * parent.h / 4],
+    [child.x - dx * child.w / 4, child.y],
+    [child.x, child.y - dy * child.h / 4],
+  ];
+}
+
+// The same, for two boxes at rest, given as ids.
+export function ribbon(parentId, childId, space) {
+  return ribbonBetween(geometry(parentId, space), geometry(childId, space), childId.slice(-1));
+}
+
+// ---------- stepping ----------
+// A step moves the center to one of its neighbors, `move`. Every box keeps its place in the
+// tree and gets a new id, because ids are relative to the center.
+
+// The id a box has after the center steps to its neighbor `move`: its path from that neighbor.
+// A box through the neighbor loses its first letter; any other box is reached by going back
+// through the old center first.
+export function stepId(id, move) {
+  return id.startsWith(move) ? id.slice(1) : inverseKey(move) + id;
+}
+
+// Every box that is visible before a step to `move`, after it, or both, by its id before the
+// step: the old ball, plus the boxes one level past its edge that the step brings in. Boxes
+// of the old ball that the step pushes past the edge are in it too, until it ends.
+export function stepIds(depth, move) {
+  return ids(depth + 1).filter((id) => id.length <= depth || id.startsWith(move));
+}
+
+// Where a box is a fraction t of the way through a step to `move`, from its id before the step.
+// During the step there are two centers: the old one O shrinks from the full size to half, and
+// the new one N grows from half to the full size. Boxes through N hang from N and every other
+// box hangs from O, each with its chain of halving sizes from its center's size. So a size w
+// becomes w·2^t or w·2^-t, a constant ratio per unit of t, and every box still meets its parent
+// corner to corner. The view is centered a fraction t of the way from O to N, so O is centered
+// at t = 0 and N at t = 1.
+export function geometryDuring(id, move, t, { width, height }) {
+  const g = GENERATOR_BY_KEY[move];
+  const sizeO = { w: width / 3 * 2 ** -t, h: height / 3 * 2 ** -t };
+  const sizeN = { w: width / 3 * 2 ** (t - 1), h: height / 3 * 2 ** (t - 1) };
+  const n = { x: g.dx * (sizeO.w + sizeN.w) / 2, y: g.dy * (sizeO.h + sizeN.h) / 2 };
+
+  const throughN = id.startsWith(move);
+  const box = throughN
+    ? chain(id.slice(1), { x: n.x, y: n.y, w: sizeN.w, h: sizeN.h })
+    : chain(id, { x: 0, y: 0, w: sizeO.w, h: sizeO.h });
+  return { x: box.x - t * n.x, y: box.y - t * n.y, w: box.w, h: box.h };
 }
 
 // ---------- values ----------
@@ -227,32 +303,4 @@ export function christoffelWord(u, v) {
     negative: letter === 'x' ? u < 0 : v < 0,
   }));
   return { letters, split };
-}
-
-// The boxes on the way back to the identity, as ids: the center '' first, then each box you
-// reach by undoing the newest move, then the one before, up to `depth` links. On the right
-// side the newest move is the last letter of the path, and on the left it is the first, and
-// either way undoing it is its inverse.
-export function trail(path, left, depth) {
-  const newestFirst = left ? [...path] : [...path].reverse();
-  const undo = newestFirst.map(inverseKey).join('');
-  return Array.from({ length: Math.min(undo.length, depth) + 1 }, (_, i) => undo.slice(0, i));
-}
-
-// The quadrilateral linking a box to its child, as four [x, y] points in the order to draw
-// them. Two lie in the parent, at (w/4, 0) and (0, h/4) from its center on the side the child
-// is on. Two lie in the child, at (w/4, 0) and (0, h/4) from its center on the side the
-// parent is on. The child is half the size, so the far end is half the width of the near one.
-// The parent's x-point joins the child's y-point and the other way round, which keeps the
-// quadrilateral convex.
-export function ribbon(parentId, childId, space) {
-  const parent = geometry(parentId, space);
-  const child = geometry(childId, space);
-  const { dx, dy } = GENERATOR_BY_KEY[childId.slice(-1)]; // the move into the child
-  return [
-    [parent.x + dx * parent.w / 4, parent.y],
-    [parent.x, parent.y + dy * parent.h / 4],
-    [child.x - dx * child.w / 4, child.y],
-    [child.x, child.y - dy * child.h / 4],
-  ];
 }
