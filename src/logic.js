@@ -228,3 +228,31 @@ export function christoffelWord(u, v) {
   }));
   return { letters, split };
 }
+
+// The boxes on the way back to the identity, as ids: the center '' first, then each box you
+// reach by undoing the newest move, then the one before, up to `depth` links. On the right
+// side the newest move is the last letter of the path, and on the left it is the first, and
+// either way undoing it is its inverse.
+export function trail(path, left, depth) {
+  const newestFirst = left ? [...path] : [...path].reverse();
+  const undo = newestFirst.map(inverseKey).join('');
+  return Array.from({ length: Math.min(undo.length, depth) + 1 }, (_, i) => undo.slice(0, i));
+}
+
+// The quadrilateral linking a box to its child, as four [x, y] points in the order to draw
+// them. Two lie in the parent, at (w/4, 0) and (0, h/4) from its center on the side the child
+// is on. Two lie in the child, at (w/4, 0) and (0, h/4) from its center on the side the
+// parent is on. The child is half the size, so the far end is half the width of the near one.
+// The parent's x-point joins the child's y-point and the other way round, which keeps the
+// quadrilateral convex.
+export function ribbon(parentId, childId, space) {
+  const parent = geometry(parentId, space);
+  const child = geometry(childId, space);
+  const { dx, dy } = GENERATOR_BY_KEY[childId.slice(-1)]; // the move into the child
+  return [
+    [parent.x + dx * parent.w / 4, parent.y],
+    [parent.x, parent.y + dy * parent.h / 4],
+    [child.x - dx * child.w / 4, child.y],
+    [child.x, child.y - dy * child.h / 4],
+  ];
+}

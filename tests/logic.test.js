@@ -5,6 +5,7 @@ import { describe, it, expect } from 'vitest';
 import {
   IDENTITY, GENERATORS, multiply, determinant, extend, matrixOfPath, ids, geometry, resolve,
   inDirection, pathRuns, pathTerms, continuedFractionTerms, dyadicValue, christoffelWord,
+  ribbon, trail
 } from '../src/logic.js';
 
 // ---------- fixtures ----------
@@ -517,3 +518,39 @@ describe('christoffelWord', () => {
   });
 });
 
+describe('trail', () => {
+  it('is only the center for the empty path', () => {
+    expect(trail('', false, 3)).toEqual(['']);
+  });
+
+  it('undoes the newest move first, on either side', () => {
+    expect(trail('LR', false, 3)).toEqual(['', 'r', 'rl']); // newest is the last letter
+    expect(trail('RL', true, 3)).toEqual(['', 'r', 'rl']);  // newest is the first letter
+  });
+
+  it('stops at the depth', () => {
+    expect(trail('LRL', false, 2)).toEqual(['', 'l', 'lr']);
+  });
+
+  it('reaches shorter and shorter paths when resolved against the center', () => {
+    const path = 'LRL';
+    for (const left of [false, true]) {
+      trail(path, left, 6).forEach((id, k) => {
+        const expected = left ? path.slice(k) : path.slice(0, path.length - k);
+        expect(resolve(id, path, left).path).toBe(expected);
+      });
+    }
+  });
+});
+
+describe('ribbon', () => {
+  const space = { width: 72, height: 48 }; // a root 24 wide and 16 high
+
+  it('links the root to the box up-left of it', () => {
+    expect(ribbon('', 'r', space)).toEqual([[-6, 0], [0, -4], [-15, -12], [-18, -10]]);
+  });
+
+  it('tapers: the next link, between boxes half the size, is half as big', () => {
+    expect(ribbon('r', 'rl', space)).toEqual([[-15, -12], [-18, -14], [-10.5, -18], [-9, -17]]);
+  });
+});

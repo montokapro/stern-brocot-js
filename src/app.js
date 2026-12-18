@@ -1,7 +1,7 @@
 // Rendering and interaction. The math and geometry come from logic.js and labels.js, and the
 // URL handling from url.js; this file wires them to the page.
 
-import { extend, geometry, ids, inDirection, resolve } from './logic.js';
+import { extend, geometry, ids, inDirection, resolve, ribbon, trail } from './logic.js';
 import { parseState, serializeState } from './url.js';
 
 import {
@@ -88,6 +88,10 @@ let explainNodes = resolveAll('', state.left);
 let nodes = resolveAll(state.center, state.left); // what each box shows, for the current center
 let boxes = [];                                   // where each box goes: { id, x, y, w, h }
 
+const trailOf = () => trail(state.center, state.left, state.depth);
+let trailIds = trailOf();   // the boxes on the way back to the identity, center first
+let space = { width: 0, height: 0 };   // the SVG's size, set when the boxes are laid out
+
 // Transient: only while a key is down. A held key overrides the setting underneath it.
 const held = [];                                  // held directions, most recent last
 let spaceHeld = false;
@@ -117,9 +121,10 @@ function svgEl(tag, attrs = {}) {
   return el;
 }
 
+const trailLayer = svgEl('g', { class: 'trail', 'pointer-events': 'none' });
 const boxLayer = svgEl('g');
 const labelLayer = svgEl('g', { 'pointer-events': 'none' }); // taps fall through to the boxes
-svg.append(boxLayer, labelLayer);
+svg.append(trailLayer, boxLayer, labelLayer);
 
 // ---------- labels ----------
 
@@ -161,12 +166,20 @@ function renderBoxes() {
   })));
 }
 
+// One quadrilateral per link on the trail, drawn beneath the white boxes so only the parts
+// outside them show. Where boxes meet corner to corner, that is a bow-tie at each corner.
+function renderTrail() {
+  trailLayer.replaceChildren(...trailIds.slice(1).map((id, i) => svgEl('polygon', {
+    points: ribbon(trailIds[i], id, space).map((point) => point.join(',')).join(' '),
+  })));
+}
+
 // Dims every box outside the active direction, along with its label. Both layers are built
 // from `boxes` in the same order, so they line up by index.
 function applyDim() {
   const active = direction();
   boxes.forEach(({ id }, i) => {
-    const dim = !inDirection(id, active);
+    const dim = !inDirection(id, active) && !trailIds.includes(id);
     boxLayer.children[i]?.classList.toggle('dim', dim);
     labelLayer.children[i]?.classList.toggle('dim', dim);
   });
@@ -185,9 +198,11 @@ function renderLabels() {
 function render() {
   const { width, height } = svg.getBoundingClientRect();
   if (!width || !height) return;
-  boxes = boxIds.map((id) => ({ id, ...geometry(id, { width, height }) }));
+  space = { width, height };
+  boxes = boxIds.map((id) => ({ id, ...geometry(id, space) }));
   svg.setAttribute('viewBox', `${-width / 2} ${-height / 2} ${width} ${height}`);
   renderBoxes();
+  renderTrail();
   renderLabels();
 }
 
@@ -232,12 +247,14 @@ function update(changes) {
   if (depthChanged) boxIds = ids(state.depth);
   if (depthChanged || leftChanged) explainNodes = resolveAll('', state.left);
   if (depthChanged || centerChanged || leftChanged) nodes = resolveAll(state.center, state.left);
-
+  if (depthChanged || centerChanged || leftChanged) trailIds = trailOf();
+  
   if (depthChanged) {
     render();                                             // a new set of boxes
   } else if (
     centerChanged || leftChanged || state.view !== before.view || state.explain !== before.explain
   ) {
+    if (centerChanged || leftChanged) renderTrail();
     renderLabels();                                       // the boxes don't depend on these
   }
   if (state.direction !== before.direction) applyDim();
@@ -292,7 +309,7 @@ resetButton.addEventListener('click', () => {
 // are not available, and do nothing.
 boxLayer.addEventListener('click', (event) => {
   const { id } = event.target.dataset;
-  if (id === undefined || !inDirection(id, direction())) return;
+  if (id === undefined || !(inDirection(id, direction()) || trailIds.includes(id))) return;
   update({ center: resolve(id, state.center, state.left).path });
 });
 
