@@ -1,57 +1,46 @@
 ## Path
 
-The path is the purest expression of our number system.
+The path is the address of a node in our tree. Every other view is computed from it. A path is comprised of any number of movements in sequence.
 
-### Navigation
+Any node in our tree is reachable by movements in four directions. We will label these as $L$, $R$, $L^{-1}$ and $R^{-1}$, for reasons we will explain later. $L$ and $R$ go down-left and down-right. $L^{-1}$ and $R^{-1}$ go up-right and up-left. Our start node has an empty path, because we don't need to move to reach it.
 
-Any node on our graph is reachable by combinations of these four directions. We will label these as $L$, $R$, $L^{-1}$ and $R^{-1}$, for reasons we will explain later.
-https://montokapro.github.io/stern-brocot-js/?view=paths&dir=both&depth=1&path=&explain=false&left=false
+[Observe this yourself by opening the following link in a new tab.](http://localhost:8000/?view=paths&dir=both&depth=1&path=&explain=false&prepend=false)
 
-The path to any given node is an address composed by sequential directions. The path to the start node is empty, because you don't need to move to reach the start node.
+Any directions that aren't diagonal from each other are sufficient to form a tree. We've arbitrarily picked $L$ and $R$ as the directions by which we will define our tree, and have labeled them to this effect.
 
-Any two adjacent directions are sufficient to form a tree. We've arbitrailly picked $L$ and $R$ as the directions by which we will define our tree, and have labeled them to this effect.
-https://montokapro.github.io/stern-brocot-js/?view=paths&dir=down&depth=1&path=&explain=false&left=false
+[Change the "both" option to "down", and change the depth to "3". You may open this link instead to jump to this point in the tutorial.](http://localhost:8000/?view=paths&dir=down&depth=3&path=&explain=false&prepend=false)
 
-We then pick L^-1 and R^-1 as the directions that undo left and right movements down a tree respectively. These are the inverses of $L$ and $R$ respectively.
+When we move in a single direction twice, we notate the path using exponents. Two steps right is $R^2$, for example.
 
-For example, let's say we have already moved to the node with the address RL^2. You can get here yourself by clicking the RL^2 node.
-https://montokapro.github.io/stern-brocot-js/?view=paths&dir=down&depth=3&path=RLL&explain=false&left=false
+[Click on this node or pressing down-right on your keyboard twice to move to $R^2$.](http://localhost:8000/?view=paths&dir=down&depth=3&path=RR&explain=false&prepend=false)
 
-Now if I click explain, you can see that from the path P, which represents our current location, I need to undo two left moves and one right move to get back to the center. We denote this as $PL^{-2}R^{-1}$.
-https://montokapro.github.io/stern-brocot-js/?view=paths&dir=down&depth=3&path=RLL&explain=true&left=false
+Notice that after moving, you see a trail leading back to the start node. What moves would we need to get back to where we started?
 
-What happens if you allow the ability to undo a movement you've never made? This would be like moving backwards _before_ moving forwards. If you allow this, you are no longer constraining yourself to a tree. You are now walking a graph.
-https://montokapro.github.io/stern-brocot-js/?view=paths&dir=both&depth=3&path=&explain=false&left=false
+[Click explain.](http://localhost:8000/?view=paths&dir=down&depth=3&path=RR&explain=true&prepend=false)
 
-### Reverse
+$P$ is the path to our current node. You can see that to get back to where we came from, we will need to append two $R^{-1}$ moves to our current path $P$. An up-left movement $R^{-1}$ is the inverse of a down-right movement $R$. So $R^2R^{-2}$ is the same as never having moved at all.
 
-When `Reverse` is pressed, paths are reversed.
+[Click explain again, then return to the start node by clicking on it or pressing up-left twice.](http://localhost:8000/?view=paths&dir=down&depth=3&path=&explain=false&prepend=false)
 
-Note the difference between the following:
-http://localhost:8000/?view=paths&dir=down&depth=3&path=LLR&explain=false&left=false
-http://localhost:8000/?view=paths&dir=down&depth=3&path=LLR&explain=false&left=true
+Moving up-left undoes a down-right movement. But what if we tried to moving up _before_ moving down?
 
-Normally we append changes to the path to the right. When reversed, we prepend to the left.
+[Change the direction from "down" to "both" to see the full tree of possible movements.](http://localhost:8000/?view=paths&dir=both&depth=3&path=&explain=false&prepend=false)
 
-When you enable `Reverse` after you have already traversed down a path, the highlighted path shows the order in which the moves were taken _in reverse_.
+It's a little overwhelming! We label the other two directions $L^{-1}$ and $R^{-1}$, because they undo left and right movements respectively. You are seeing all combinations of inverse and non-inverse movements displayed on the screen.
 
-When we move down a path twice in a single direction, we notate the path using exponentials. Two steps left would be L^2, for example.
-http://localhost:8000/?view=paths&dir=down&depth=3&path=LL&explain=false&left=true
+[See if you can move your way to $R^{-2}L$.](http://localhost:8000/?view=paths&dir=both&depth=3&path=rrL&explain=false&prepend=false)
 
-If instead of moving down-left, you move up-right, then you apply the inverse L^-1. Apply it twice and you get L^-2.
-http://localhost:8000/?view=paths&dir=up&depth=3&path=ll&explain=false&left=true
+You might wonder what the "prepend" setting does. To this point our movements have appended to the path. When this button is enabled, movements are prepended instead. The trailadjusts to show this, because it shows the sequence of moves that undo starting from the front of the path.
 
-Path concatonation is not commutative, but inverses terms do cancel and reduce. RLR^-1 * RL^-2R^-1 = RL * L^-2R^-1 = RL^-1R^-1.
+[Go ahead and click the "Prepend" button!](http://localhost:8000/?view=paths&dir=down&depth=3&path=rrL&explain=false&prepend=true)
 
-### Explain
+Notice how we to prepend two down-right movements of $R$ to undo the $R^{-2}$ movements at the beginning of our path. Click around on this view to get a feel for how movement works yourself, sans dictation.
 
-When you choose explain you'll see a `P` pop up out of nowhere. In explain mode, all of surrounding paths are relative to the center path P. You can clearly see that normally moving appends, but it instead prepends when in `Reverse` mode.
-
-If you think of the path as series of matrix multiplications, you can see that in `Reverse` we multiply on the left, but otherwise we multiply on the right.
+[If you get lost, click the "Reset" button to jump to the start node.](http://localhost:8000/?view=paths&dir=down&depth=3&path=rrL&explain=false&prepend=true)
 
 ## Matrices
 
-One way to interpret these paths is as matrix multiplications.
+Paths are interesting enough, but real power comes from considering the path as a series of matrices, which we can reduce by multiplying. We will define these matrices as the following:
 
 $$
 L = \begin{pmatrix}
@@ -72,26 +61,40 @@ R^{-1} = \begin{pmatrix}
 \end{pmatrix}
 $$
 
-You can see each of these laid out visually here:
-https://montokapro.github.io/stern-brocot-js/?view=matrices&dir=both&depth=1&path=&explain=false&left=false
+Our start node is the identity matrix. Multiplying with the identity matrix does not change the original matrix. 
 
-### Reverse
+$$
+I = \begin{pmatrix} 1 & 0 \\ 0 & 1 \end{pmatrix}, \quad M \cdot I = M = I \cdot M \quad
+$$
 
-When `Reverse` is off, matrix multiplication occurs on the right like M * L or M * R. In `Reverse` matrix multiplication is flipped.
+[See each of these matrices laid out visually here.](https://montokapro.github.io/stern-brocot-js/?view=matrices&dir=both&depth=1&path=&explain=false&prepend=false)
 
-### Explain
+Trying to reason how multiplying these four matrices works is rather hard to visualize. If we label values in the center matrix, we can show what happens when we multiply these matrices like $M \cdot L$ or $M \cdot R$, where $M$ is our current matrix.
 
-You can see interpret the path as a series of matrix multiplications, where P is the matrix being multiplied.
+[Press the explain button to show the effect of matrix multiplication.](https://montokapro.github.io/stern-brocot-js/?view=matrices&dir=both&depth=1&path=&explain=true&prepend=false)
 
-http://localhost:8000/?view=paths&dir=up&depth=3&path=&explain=true&left=false
-http://localhost:8000/?view=paths&dir=up&depth=3&path=&explain=true&left=true
+When multiplying $L$ and $L^{-1}$ we modify the left column of the original matrix. When multiplying $R$ and $R^{-1}$ we modify the right column instead. But what happens if we switch the order of multiplication to look like $L \cdot M$ or $M \cdot R$
+
+[Press the prepend button to flip the order of matrix multiplication.](https://montokapro.github.io/stern-brocot-js/?view=matrices&dir=both&depth=1&path=&explain=tue&prepend=true)
+
+This looks slightly different! Now $L$ and $L^{-1}$ multiplications modify the lower row of the matrix, and $R$ and $R^{-1}$ multiplications modify the upper row of the matrix. Note though that the four matrices $L$, $R$, $L^{-1}$, and $R^{-1}$ _haven't changed_. We are just modifying the order in which we multiply.
+
+[Press explain again and observe the matrices haven't changed.](https://montokapro.github.io/stern-brocot-js/?view=matrices&dir=both&depth=1&path=&explain=false&prepend=true)
+
+By continually multiplying these four matrices in different orders we can reach additional matrices. We can reach any matrix with determinant $1$ this way. Because there are an infinite amount, we can't display them all on the screen at once!
+
+$$
+M = \begin{pmatrix} a & b \\ c & d \end{pmatrix}, \quad \det(M) = ad - bc = 1
+$$
+
+[Increase the depth to "3" to see more matrices with determinant $1$.](https://montokapro.github.io/stern-brocot-js/?view=matrices&dir=both&depth=3&path=&explain=false&prepend=true)
 
 ## Rationals
 
 The a` and `b` in the explain modes come from the matrix multiplication 
 
-http://localhost:8000/?view=matrix&dir=both&depth=3&path=&explain=true&left=false
-http://localhost:8000/?view=matrix&dir=both&depth=3&path=&explain=true&left=true
+http://localhost:8000/?view=matrix&dir=both&depth=3&path=&explain=true&prepend=false
+http://localhost:8000/?view=matrix&dir=both&depth=3&path=&explain=true&prepend=true
 
 ## Reverse
 
@@ -99,7 +102,7 @@ http://localhost:8000/?view=matrix&dir=both&depth=3&path=&explain=true&left=true
 
 When `Reverse` mode is off, and we look down, we see the Stern-Brocot tree.
 
-http://localhost:8000/?view=rationals&dir=down&depth=3&path=&explain=true&left=false
+http://localhost:8000/?view=rationals&dir=down&depth=3&path=&explain=true&prepend=false
 
 The Stern-Brocot tree enumerates every rational if you iterate deep enough. And each of these rationals are ordered by magnitude.
 
@@ -107,7 +110,7 @@ The Stern-Brocot tree enumerates every rational if you iterate deep enough. And 
 
 When `Reverse` is on, and we look down, we get the Calkin-Wilf tree.
 
-http://localhost:8000/?view=rationals&dir=down&depth=3&path=&explain=true&left=true
+http://localhost:8000/?view=rationals&dir=down&depth=3&path=&explain=true&prepend=true
 
 Note that along every diagonal perpendicular to the center box, we can add $1$ to generate the next node.
 
@@ -119,17 +122,17 @@ Look at the diagonal running through L^-1.
 
 Let's interpret 
 
-http://localhost:8000/?view=nested-continued-fractions&dir=both&depth=3&path=l&explain=false&left=true
+http://localhost:8000/?view=nested-continued-fractions&dir=both&depth=3&path=l&explain=false&prepend=true
 
 Now under the rational interpretation, all of these look like infinity.
 
-http://localhost:8000/?view=rationals&dir=both&depth=3&path=l&explain=false&left=true
+http://localhost:8000/?view=rationals&dir=both&depth=3&path=l&explain=false&prepend=true
 
 But under the nested continued fraction interpretation, each of these instead are different flavors of infinity, like you might find in the hyperreals. You get inf - 1, inf, inf + 1, etc.
 
 Idea: what about the dyadic rationals?
 
-http://localhost:8000/?view=dyadic&dir=both&depth=3&path=l&explain=false&left=true
+http://localhost:8000/?view=dyadic&dir=both&depth=3&path=l&explain=false&prepend=true
 
 ## More ideas
 

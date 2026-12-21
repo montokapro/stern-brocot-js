@@ -40,18 +40,18 @@ export function parseState(search, { views, maxDepth, defaults }) {
     depth: Number.isInteger(depth) ? Math.min(Math.max(depth, 1), maxDepth) : defaults.depth,
     center: params.has('path') ? cleanPath(params.get('path')) : defaults.center,
     explain: parseBoolean(params.get('explain'), defaults.explain),
-    left: parseBoolean(params.get('left'), defaults.left),
+    prepend: parseBoolean(params.get('prepend'), defaults.prepend),
   };
 }
 
 // Every setting is written, so a link keeps its meaning if a default changes later.
-export function serializeState({ view, direction, depth, center, explain, left }) {
+export function serializeState({ view, direction, depth, center, explain, prepend }) {
   return new URLSearchParams({
     view,
     dir: direction,
     depth: String(depth),
     path: center,
     explain: String(explain),
-    left: String(left),
+    prepend: String(prepend),
   }).toString();
 }

@@ -71,13 +71,13 @@ describe('GENERATORS', () => {
 });
 
 describe('extend', () => {
-  it('appends a move on the right', () => {
+  it('appends', () => {
     expect(extend('', 'L', false)).toBe('L');
     expect(extend('R', 'L', false)).toBe('RL');
     expect(extend('R', 'R', false)).toBe('RR');
   });
 
-  it('prepends a move on the left', () => {
+  it('prepends', () => {
     expect(extend('', 'L', true)).toBe('L');
     expect(extend('R', 'L', true)).toBe('LR');
     expect(extend('R', 'R', true)).toBe('RR');
@@ -239,7 +239,7 @@ describe('geometry', () => {
 
 // ---------- layer 3: what a box shows ----------
 
-describe('resolve on the right (Stern-Brocot)', () => {
+describe('resolve when appending', () => {
   it('is the id itself when the center is the identity', () => {
     for (const id of allIds) {
       expect(resolve(id, '', false)).toEqual({ path: id, matrix: matrixOfPath(id), left: false });
@@ -269,7 +269,7 @@ describe('resolve on the right (Stern-Brocot)', () => {
   });
 });
 
-describe('resolve on the left (Calkin-Wilf)', () => {
+describe('resolve when prepending', () => {
   it("is the id reversed when the center is the identity, because each move is prepended", () => {
     for (const id of allIds) {
       expect(resolve(id, '', true)).toEqual({

@@ -69,7 +69,7 @@ const HOLD_KEYS = { ArrowDown: 'down', ArrowUp: 'up' };
 // back (Stern-Brocot), true is the front (Calkin-Wilf). A preset is a URL: Stern-Brocot is
 // ?view=rationals&dir=down&depth=3&path=&explain=false&left=false
 const DEFAULTS = {
-  view: 'paths', direction: 'both', depth: 3, center: '', explain: false, left: false,
+  view: 'paths', direction: 'both', depth: 3, center: '', explain: false, prepend: false,
 };
 
 // ---------- state ----------
@@ -88,10 +88,10 @@ const resolveAll = (center, left) =>
 
 // Explanations don't depend on where the center is, so they are resolved once against the
 // identity and never change when you move. They change with the depth and the side.
-let explainNodes = resolveAll('', state.left);
+let explainNodes = resolveAll('', state.prepend);
 
-let nodes = resolveAll(state.center, state.left);         // what each box shows
-let trailIds = trail(state.center, state.left, state.depth); // the way back, center first
+let nodes = resolveAll(state.center, state.prepend);         // what each box shows
+let trailIds = trail(state.center, state.prepend, state.depth); // the way back, center first
 let space = { width: 0, height: 0 };  // the SVG's size in pixels, which the boxes divide
 let boxes = [];                       // where each box goes: { id, x, y, w, h }
 let animating = false;                // true while the center is stepping
@@ -111,7 +111,8 @@ const viewMenu = document.getElementById('view');
 const directionMenu = document.getElementById('direction');
 const depthMenu = document.getElementById('depth');
 const explainButton = document.getElementById('explain');
-const leftButton = document.getElementById('left');
+const prependButton = document.getElementById('prepend');
+const appendButton = document.getElementById('append');
 const resetButton = document.getElementById('reset');
 
 viewMenu.replaceChildren(...VIEWS.map(({ slug, name }) => new Option(name, slug)));
@@ -238,10 +239,10 @@ const smoothstep = (t) => t * t * (3 - 2 * t);
 function animateStep(move) {
   if (reducedMotion()) return Promise.resolve();
 
-  const { depth, left } = state;
-  const centerAfter = extend(state.center, move, left);
-  const nodesAfter = resolveAll(centerAfter, left);
-  const trailAfter = trail(centerAfter, left, depth);
+  const { depth, prepend } = state;
+  const centerAfter = extend(state.center, move, prepend);
+  const nodesAfter = resolveAll(centerAfter, prepend);
+  const trailAfter = trail(centerAfter, prepend, depth);
   const active = direction();
   const { label, explanation } = currentView();
   const [dataBefore, dataAfter, describe] = explaining()
@@ -342,7 +343,8 @@ function syncControls() {
   directionMenu.toggleAttribute('data-held', held.length > 0);
   explainButton.setAttribute('aria-pressed', explaining());
   explainButton.toggleAttribute('data-held', spaceHeld && !state.explain);
-  leftButton.setAttribute('aria-pressed', state.left);
+  prependButton.setAttribute('aria-pressed', state.prepend);
+  appendButton.setAttribute('aria-pressed', !state.prepend);
   resetButton.disabled = state.center === '' || animating;
 }
 
@@ -354,20 +356,20 @@ function update(changes) {
   state = { ...state, ...changes };
   const depthChanged = state.depth !== before.depth;
   const centerChanged = state.center !== before.center;
-  const leftChanged = state.left !== before.left;
+  const prependChanged = state.prepend !== before.prepend;
 
   if (depthChanged) boxIds = ids(state.depth);
-  if (depthChanged || leftChanged) explainNodes = resolveAll('', state.left);
-  if (depthChanged || centerChanged || leftChanged) {
-    nodes = resolveAll(state.center, state.left);
-    trailIds = trail(state.center, state.left, state.depth);
+  if (depthChanged || prependChanged) explainNodes = resolveAll('', state.prepend);
+  if (depthChanged || centerChanged || prependChanged) {
+    nodes = resolveAll(state.center, state.prepend);
+    trailIds = trail(state.center, state.prepend, state.depth);
   }
 
   if (!animating) {
     if (depthChanged) {
       render();                                           // a new set of boxes
     } else if (
-      centerChanged || leftChanged || state.view !== before.view || state.explain !== before.explain
+      centerChanged || prependChanged || state.view !== before.view || state.explain !== before.explain
     ) {
       redraw();                                           // the boxes don't depend on these
     }
@@ -380,9 +382,9 @@ function update(changes) {
 
 // Records that the center has stepped to its neighbor `move`, without drawing anything.
 function commitStep(move) {
-  state = { ...state, center: extend(state.center, move, state.left) };
-  nodes = resolveAll(state.center, state.left);
-  trailIds = trail(state.center, state.left, state.depth);
+  state = { ...state, center: extend(state.center, move, state.prepend) };
+  nodes = resolveAll(state.center, state.prepend);
+  trailIds = trail(state.center, state.prepend, state.depth);
   writeUrl();
 }
 
@@ -437,9 +439,13 @@ explainButton.addEventListener('click', () => {
   update({ explain: !state.explain });
   explainButton.blur();
 });
-leftButton.addEventListener('click', () => {
-  update({ left: !state.left });
-  leftButton.blur();
+prependButton.addEventListener('click', () => {
+  update({ prepend: true });
+  prependButton.blur();
+});
+appendButton.addEventListener('click', () => {
+  update({ prepend: false });
+  appendButton.blur();
 });
 resetButton.addEventListener('click', () => {
   update({ center: '' }); // a jump, not a walk: a long path would take many steps

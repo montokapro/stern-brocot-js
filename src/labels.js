@@ -1,7 +1,7 @@
 // Pure string builders for node labels and their explanations. No DOM access, so they are
 // unit-testable. Everything is MathML; app.js drops it into the page.
 //
-// A label takes a node { path, matrix, left }, where path is in product order and matrix is
+// A label takes a node { path, matrix, prepend }, where path is in product order and matrix is
 // the product of its moves. An explanation takes the same, resolved against the identity
 // (explainNodes in app.js), so node.path is the box's own moves in product order and
 // node.matrix is their product G. The box's full path is the center's path P followed by
@@ -87,7 +87,7 @@ function valueExpressions(node) {
   const symbols = ['a', 'b', 'c', 'd'];
   let p;
   let q;
-  if (node.left) {
+  if (node.prepend) {
     // G·M·(1, 1) = G·(a + b, c + d)
     p = [g11, g11, g12, g12];
     q = [g21, g21, g22, g22];
@@ -122,7 +122,7 @@ export function pathLabel(node) {
 // the left, where they come before it. The center itself has no moves, so it is just P.
 export function pathExplanation(node) {
   const moves = condensed(node.path);
-  const parts = (node.left ? [moves, CENTER] : [CENTER, moves]).filter(Boolean);
+  const parts = (node.prepend ? [moves, CENTER] : [CENTER, moves]).filter(Boolean);
   return math(`<mrow>${parts.join(THIN_SPACE)}</mrow>`);
 }
 
@@ -137,7 +137,7 @@ export function matrixLabel(node) {
 // b and d.
 export function matrixExplanation(node) {
   const [g11, g12, g21, g22] = node.matrix;
-  const entries = node.left
+  const entries = node.prepend
     ? [
       combination([g11, g12], ['a', 'c']), combination([g11, g12], ['b', 'd']),
       combination([g21, g22], ['a', 'c']), combination([g21, g22], ['b', 'd']),
@@ -195,7 +195,7 @@ export function continuedFractionShorthandLabel(node) {
 export function continuedFractionShorthandExplanation(node) {
   if (node.path === '') return math(CENTER);
   const terms = bracketed(pathTerms(node.path).map(number));
-  return math(`<mrow>${node.left ? terms + DOT + CENTER : CENTER + DOT + terms}</mrow>`);
+  return math(`<mrow>${node.prepend ? terms + DOT + CENTER : CENTER + DOT + terms}</mrow>`);
 }
 
 // a0 + 1 / (a1 + 1 / (a2 + ...))
@@ -218,7 +218,7 @@ function tower(terms, tail) {
 export function continuedFractionExplanation(node) {
   if (node.path === '') return math(CENTER);
 
-  if (node.left) {
+  if (node.prepend) {
     const runs = pathRuns(node.path);
     const tail = runs[runs.length - 1].family === 'R' ? HOLE : fraction('<mn>1</mn>', HOLE);
     const outer = `<mrow><mo>(</mo>${tower(pathTerms(node.path), tail)}<mo>)</mo></mrow>`;

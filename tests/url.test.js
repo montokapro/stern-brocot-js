@@ -5,7 +5,7 @@ const config = {
   views: ['paths', 'matrices'],
   maxDepth: 6,
   defaults: {
-    view: 'paths', direction: 'both', depth: 3, center: '', explain: false, left: false,
+    view: 'paths', direction: 'both', depth: 3, center: '', explain: false, prepend: false,
   },
 };
 
@@ -21,20 +21,20 @@ describe('parseState', () => {
   });
 
   it('reads every setting', () => {
-    const query = '?view=matrices&dir=down&depth=4&path=RL&explain=true&left=true';
+    const query = '?view=matrices&dir=down&depth=4&path=RL&explain=true&prepend=true';
     expect(parseState(query, config)).toEqual({
-      view: 'matrices', direction: 'down', depth: 4, center: 'RL', explain: true, left: true,
+      view: 'matrices', direction: 'down', depth: 4, center: 'RL', explain: true, prepend: true,
     });
   });
 
   it('reads false as false, even when the default is true', () => {
-    const defaults = { ...config.defaults, explain: true, left: true };
-    expect(parseState('?explain=false&left=false', { ...config, defaults }))
-      .toMatchObject({ explain: false, left: false });
+    const defaults = { ...config.defaults, explain: true, prepend: true };
+    expect(parseState('?explain=false&prepend=false', { ...config, defaults }))
+      .toMatchObject({ explain: false, prepend: false });
   });
 
   it('falls back for unknown or malformed values', () => {
-    const query = '?view=nope&dir=sideways&depth=abc&explain=maybe&left=1';
+    const query = '?view=nope&dir=sideways&depth=abc&explain=maybe&prepend=1';
     expect(parseState(query, config)).toEqual(config.defaults);
   });
 
@@ -52,14 +52,14 @@ describe('parseState', () => {
 describe('serializeState', () => {
   it('round-trips', () => {
     const state = {
-      view: 'matrices', direction: 'up', depth: 2, center: 'lRL', explain: true, left: true,
+      view: 'matrices', direction: 'up', depth: 2, center: 'lRL', explain: true, prepend: true,
     };
     expect(parseState(serializeState(state), config)).toEqual(state);
   });
 
   it('writes every setting, booleans as true or false', () => {
     expect(serializeState(config.defaults))
-      .toBe('view=paths&dir=both&depth=3&path=&explain=false&left=false');
+      .toBe('view=paths&dir=both&depth=3&path=&explain=false&prepend=false');
   });
 });
 

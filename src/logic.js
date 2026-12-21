@@ -8,7 +8,7 @@
 // (R⁻¹ is 'r'). A path is written in PRODUCT ORDER: its matrix is the product of its moves read
 // left to right, W1·W2·…·Wn. Which end a new move joins decides the tree. Appending it (on the
 // right) gives the Stern-Brocot tree. Prepending it (on the left) gives the Calkin-Wilf tree.
-// The functions that extend a path take a boolean, `left`, for which one.
+// The functions that extend a path take a boolean, `prepend`, for which one.
 //
 // A box on screen is identified by its id: the moves from the center in the order taken, so
 // the box reached by L then R⁻¹ is always 'Lr', wherever the center is. On the left side that
@@ -39,10 +39,10 @@ const GENERATOR_BY_KEY = Object.fromEntries(GENERATORS.map((g) => [g.key, g]));
 export const inverseKey = (key) =>
   (key === key.toUpperCase() ? key.toLowerCase() : key.toUpperCase());
 
-// Adds one move to a path: on the front if `left`, else on the back. The move cancels against
+// Adds one move to a path. The move cancels against
 // the move it lands next to when they are inverses.
-export function extend(path, key, left) {
-  if (left) return path.startsWith(inverseKey(key)) ? path.slice(1) : key + path;
+export function extend(path, key, prepend) {
+  if (prepend) return path.startsWith(inverseKey(key)) ? path.slice(1) : key + path;
   return path.endsWith(inverseKey(key)) ? path.slice(0, -1) : path + key;
 }
 
@@ -96,15 +96,15 @@ export function geometry(id, { width, height }) {
 }
 
 // 3. What a box shows when the center is at path `center`: the box's moves added to the
-// center's path one at a time, on the front if `left` and on the back otherwise, with
+// center's path one at a time, with
 // cancellations applied, and the matrix of the result. With the identity as the center, the
 // path is the box's own moves in product order and the matrix is their product, which is what
-// the explanations are written in. `left` travels with the node so labels can tell which side
+// the explanations are written in. `prepend` travels with the node so labels can tell which side
 // the box's path was built on.
-export function resolve(id, center, left) {
+export function resolve(id, center, prepend) {
   let path = center;
-  for (const key of id) path = extend(path, key, left);
-  return { path, matrix: matrixOfPath(path), left };
+  for (const key of id) path = extend(path, key, prepend);
+  return { path, matrix: matrixOfPath(path), prepend };
 }
 
 // Which boxes belong to a direction: the Stern-Brocot half (only L and R), the inverse half
@@ -122,8 +122,8 @@ export function inDirection(id, direction) {
 // reach by undoing the newest move, then the one before, up to `depth` links. On the right
 // side the newest move is the last letter of the path, and on the left it is the first, and
 // either way undoing it is its inverse.
-export function trail(path, left, depth) {
-  const newestFirst = left ? [...path] : [...path].reverse();
+export function trail(path, prepend, depth) {
+  const newestFirst = prepend ? [...path] : [...path].reverse();
   const undo = newestFirst.map(inverseKey).join('');
   return Array.from({ length: Math.min(undo.length, depth) + 1 }, (_, i) => undo.slice(0, i));
 }

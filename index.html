@@ -30,6 +30,12 @@
 		     border: 1px solid var(--border); border-radius: 6px; padding: 3px 10px; }
     select option { background: var(--bg); color: var(--fg); }
 
+    .segmented { display: inline-flex; }
+    .segmented button { border-radius: 0; }
+    .segmented button:first-child { border-radius: 6px 0 0 6px; }
+    .segmented button:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
+    .segmented .glyph { opacity: 0.6; }
+
     /* the svg always scales to fit the space under the header */
     main { flex: 1; min-height: 0; }
     svg { display: block; width: 100%; height: 100%; }
@@ -71,17 +77,21 @@
 </head>
 <body>
   <header>
-    <select id="view" aria-label="View"></select>
-    <select id="direction" aria-label="Direction"></select>
-    <select id="depth" aria-label="Depth"></select>
-    <button id="explain" aria-pressed="false">Explain</button>
-    <button id="left" aria-pressed="false" title="Which side a new move multiplies on. Off is Stern-Brocot, on is Calkin-Wilf.">Reverse</button>
-    <button id="reset">Reset</button>
+    <select id="view" aria-label="View" title="Representation of the tree"></select>
+    <select id="depth" aria-label="Depth" title="Visible depth of the tree"></select>
+    <select id="direction" aria-label="Direction" title="Visible movements on the tree"></select>
+    <span class="segmented" role="group" aria-label="Where new moves go">
+      <button id="prepend" aria-pressed="false"
+          title="Add new moves to the front of the path">Prepend</button>
+      <button id="append" aria-pressed="true"
+          title="Add new moves to the back of the path">Append</button>
+    </span>
+    <button id="explain" aria-pressed="false" title="Explain relative to current node">Explain</button>
+    <button id="reset" title="Returns to the start node when pressed">Reset</button>
   </header>
 
   <main>
-    <svg id="tree" role="img"
-         aria-label="Tree of 2 by 2 matrices to depth 3, each step halving the node size"></svg>
+    <svg id="tree" role="img" aria-label="Tree of nodes, where each step from the selected node is smaller"></svg>
   </main>
 
   <script type="module" src="src/app.js"></script>
