@@ -4,8 +4,8 @@
 // A label takes a node { path, matrix, prepend }, where path is in product order and matrix is
 // the product of its moves. An explanation takes the same, resolved against the identity
 // (explainNodes in app.js), so node.path is the box's own moves in product order and
-// node.matrix is their product G. The box's full path is the center's path P followed by
-// node.path, or node.path followed by P on the left side.
+// node.matrix is their product G. The box's full path is the center's path M followed by
+// node.path, or node.path followed by M on the left side.
 
 import {
   christoffelWord, continuedFractionTerms, dyadicValue, pathRuns, pathTerms,

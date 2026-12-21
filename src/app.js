@@ -25,7 +25,6 @@ const BASE_FONT_SIZE = 100; // only used for measuring; the result doesn't depen
 const URL_DELAY = 250;      // ms of quiet before the URL is rewritten. Key repeat would
                             // otherwise exceed Safari's limit on replaceState calls
 const STEP_MS = 300;        // how long one step of the center takes
-const DIM = 0.25;           // opacity of a box outside the active direction
 
 // A view is a name, a slug for the URL, a function from a node to MathML, and one that
 // explains that label. The menu picks the view; holding Space shows the explanation.
@@ -53,7 +52,7 @@ const VIEWS = [
 
 // The directions: Down is the Stern-Brocot half (L and R), Up its inverses (L⁻¹ and R⁻¹).
 // In a direction the left and right arrows move the center within it, and boxes outside it
-// dim. In Both nothing dims and the arrows do nothing.
+// hide. In Both nothing hides and the arrows do nothing.
 const DIRECTIONS = [
   { value: 'both', name: 'Both' },
   { value: 'down', name: 'Down' },
@@ -169,19 +168,20 @@ function fitLabels() {
 
 // ---------- drawing a frame at rest ----------
 
-// A box outside the active direction dims, unless it is on the trail back to the identity.
-const dimmed = (id, active, onTrail) => !inDirection(id, active) && !onTrail.includes(id);
+// A box outside the active direction hides, unless it is on the trail back to the identity.
+const hidden = (id, active, onTrail) => !inDirection(id, active) && !onTrail.includes(id);
 
-// Positions and dims the boxes. Group i is box i, because both are built from `boxes`.
+// Positions the boxes and hides those outside the active direction. Group i is box i,
+// because both are built from `boxes`.
 function placeBoxes() {
   const active = direction();
   boxes.forEach(({ id, x, y }, i) => {
     const group = boxLayer.children[i];
     if (!group) return;
-    const dim = dimmed(id, active, trailIds);
+    const hide = hidden(id, active, trailIds);
     group.setAttribute('transform', `translate(${x} ${y})`);
-    group.setAttribute('opacity', dim ? DIM : 1);
-    group.classList.toggle('dim', dim);
+    group.setAttribute('opacity', hide ? 0 : 1);
+    group.classList.toggle('hidden', hide);
   });
 }
 
@@ -224,7 +224,7 @@ function render() {
   redraw();
 }
 
-function applyDim() {
+function applyVisibility() {
   if (!animating) placeBoxes();
 }
 
@@ -248,7 +248,7 @@ function animateStep(move) {
   const [dataBefore, dataAfter, describe] = explaining()
     ? [explainNodes, explainNodes, explanation]
     : [nodes, nodesAfter, label];
-  const opacityOf = (id, onTrail) => (dimmed(id, active, onTrail) ? DIM : 1);
+  const opacityOf = (id, onTrail) => (hidden(id, active, onTrail) ? 0 : 1);
 
   // Each box by its id before the step. One that is only past the old edge fades in; one that
   // ends up past the new edge fades out.
@@ -373,7 +373,7 @@ function update(changes) {
     ) {
       redraw();                                           // the boxes don't depend on these
     }
-    if (state.direction !== before.direction) applyDim();
+    if (state.direction !== before.direction) applyVisibility();
   }
 
   syncControls();
@@ -417,7 +417,7 @@ function setHeld(name, down) {
   if (down === held.includes(name)) return;
   if (down) held.push(name);
   else held.splice(held.indexOf(name), 1);
-  applyDim();
+  applyVisibility();
   syncControls();
 }
 
@@ -452,12 +452,12 @@ resetButton.addEventListener('click', () => {
   resetButton.blur();
 });
 
-// Tapping or clicking a box walks the center to it. Boxes dimmed by the current direction are
+// Tapping or clicking a box walks the center to it. Boxes hidden by the current direction are
 // not available, except those on the trail back to the identity, which is how you backtrack.
 boxLayer.addEventListener('click', (event) => {
   const { id } = event.target.dataset;
   if (id === undefined || animating) return;
-  if (!inDirection(id, direction()) && !trailIds.includes(id)) return;
+  if (hidden(id, direction(), trailIds)) return;
   walk(id);
 });
 
@@ -499,6 +499,6 @@ document.addEventListener('keyup', (event) => {
 window.addEventListener('blur', () => { // no keyup if the window loses focus
   held.length = 0;
   setSpaceHeld(false);
-  applyDim();
+  applyVisibility();
   syncControls();
 });
