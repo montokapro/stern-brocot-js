@@ -7,12 +7,17 @@
 // A path is a string of moves: 'L' and 'R' are the generators, 'l' and 'r' their inverses
 // (R⁻¹ is 'r'). A path is written in PRODUCT ORDER: its matrix is the product of its moves read
 // left to right, W1·W2·…·Wn. Which end a new move joins decides the tree. Appending it (on the
-// right) gives the Stern-Brocot tree. Prepending it (on the left) gives the Calkin-Wilf tree.
+// back) gives the Stern-Brocot tree. Prepending it (on the front) gives the Calkin-Wilf tree.
 // The functions that extend a path take a boolean, `prepend`, for which one.
 //
+// What L and R multiply by is configurable. A set of generators is { L, R, l, r }, built by
+// makeGenerators from two matrices of determinant ±1, whose inverses it derives. The letters,
+// and where their boxes go on screen, never change; only the matrices do. The identity is
+// fixed for now.
+//
 // A box on screen is identified by its id: the moves from the center in the order taken, so
-// the box reached by L then R⁻¹ is always 'Lr', wherever the center is. On the left side that
-// is the reverse of the box's own path, because each move is prepended.
+// the box reached by L then R⁻¹ is always 'Lr', wherever the center is. When prepending, a
+// box's path is the reverse of its id, because each move joins the front.
 
 export const IDENTITY = [1, 0, 0, 1];
 
@@ -22,33 +27,63 @@ export function multiply([a, b, c, d], [e, f, g, h]) {
 
 export const determinant = ([a, b, c, d]) => a * d - b * c;
 
-// Each generator also says where its box is drawn relative to its parent
-// (dx, dy: -1 left / +1 right, -1 up / +1 down). Every inverse points the opposite way from
-// its generator, so the one slot a box never uses (the move that would undo the step it
-// arrived by) always faces its parent.
-export const GENERATORS = [
-  { key: 'L', matrix: [1, 0, 1, 1],  dx: -1, dy:  1 },
-  { key: 'R', matrix: [1, 1, 0, 1],  dx:  1, dy:  1 },
-  { key: 'l', matrix: [1, 0, -1, 1], dx:  1, dy: -1 },
-  { key: 'r', matrix: [1, -1, 0, 1], dx: -1, dy: -1 },
+// ---------- moves and generators ----------
+
+// Where each move's box is drawn relative to its parent (dx, dy: -1 left / +1 right,
+// -1 up / +1 down). Every inverse points the opposite way from its generator, so the one slot
+// a box never uses (the move that would undo the step it arrived by) always faces its parent.
+// This depends on the letters alone, not on the matrices.
+export const MOVES = [
+  { key: 'L', dx: -1, dy:  1 },
+  { key: 'R', dx:  1, dy:  1 },
+  { key: 'l', dx:  1, dy: -1 },
+  { key: 'r', dx: -1, dy: -1 },
 ];
 
-const GENERATOR_BY_KEY = Object.fromEntries(GENERATORS.map((g) => [g.key, g]));
+const MOVE_BY_KEY = Object.fromEntries(MOVES.map((move) => [move.key, move]));
+
+// The standard pair, which makes the Stern-Brocot and Calkin-Wilf trees.
+export const STANDARD = { L: [1, 0, 1, 1], R: [1, 1, 0, 1] };
+
+// A safety cap on a generator's entries, like the cap on a path from the URL: entries grow
+// with every move.
+export const MAX_ENTRY = 3;
+
+// Whether `m` can be a generator: four integers of modest size and determinant 1 or -1, so
+// that its inverse is also made of integers.
+export function isGenerator(m) {
+  return Array.isArray(m) && m.length === 4
+    && m.every((x) => Number.isInteger(x) && Math.abs(x) <= MAX_ENTRY)
+    && Math.abs(determinant(m)) === 1;
+}
+
+// The inverse of a matrix of determinant ±1: det · [d, -b, -c, a]. The + 0 turns a -0 into 0.
+export function inverse([a, b, c, d]) {
+  const det = a * d - b * c;
+  return [d * det, -b * det, -c * det, a * det].map((x) => x + 0);
+}
+
+// The four moves' matrices from the two generators: { L, R, l, r }. Both must pass isGenerator.
+export function makeGenerators(L, R) {
+  return { L, R, l: inverse(L), r: inverse(R) };
+}
+
+export const STANDARD_GENERATORS = makeGenerators(STANDARD.L, STANDARD.R);
 
 // A move's inverse is the same letter in the other case: L ↔ l, R ↔ r.
 export const inverseKey = (key) =>
   (key === key.toUpperCase() ? key.toLowerCase() : key.toUpperCase());
 
-// Adds one move to a path. The move cancels against
-// the move it lands next to when they are inverses.
+// Adds one move to a path: on the front if `prepend`, else on the back. The move cancels
+// against the move it lands next to when they are inverses.
 export function extend(path, key, prepend) {
   if (prepend) return path.startsWith(inverseKey(key)) ? path.slice(1) : key + path;
   return path.endsWith(inverseKey(key)) ? path.slice(0, -1) : path + key;
 }
 
-// The matrix of a path: its moves multiplied left to right.
-export function matrixOfPath(path) {
-  return [...path].reduce((m, key) => multiply(m, GENERATOR_BY_KEY[key].matrix), IDENTITY);
+// The matrix of a path: its moves' matrices multiplied left to right.
+export function matrixOfPath(path, generators) {
+  return [...path].reduce((m, key) => multiply(m, generators[key]), IDENTITY);
 }
 
 // ---------- the three layers ----------
@@ -61,7 +96,7 @@ export function ids(depth) {
   const all = [''];
   const grow = (path) => {
     if (path.length >= depth) return;
-    for (const { key } of GENERATORS) {
+    for (const { key } of MOVES) {
       if (!path.endsWith(inverseKey(key))) {
         all.push(path + key);
         grow(path + key);
@@ -77,9 +112,9 @@ export function ids(depth) {
 function chain(id, root) {
   let { x, y, w, h } = root;
   for (const key of id) {
-    const g = GENERATOR_BY_KEY[key];
-    x += g.dx * (w + w / 2) / 2;
-    y += g.dy * (h + h / 2) / 2;
+    const move = MOVE_BY_KEY[key];
+    x += move.dx * (w + w / 2) / 2;
+    y += move.dy * (h + h / 2) / 2;
     w /= 2;
     h /= 2;
   }
@@ -96,15 +131,15 @@ export function geometry(id, { width, height }) {
 }
 
 // 3. What a box shows when the center is at path `center`: the box's moves added to the
-// center's path one at a time, with
-// cancellations applied, and the matrix of the result. With the identity as the center, the
-// path is the box's own moves in product order and the matrix is their product, which is what
-// the explanations are written in. `prepend` travels with the node so labels can tell which side
-// the box's path was built on.
-export function resolve(id, center, prepend) {
+// center's path one at a time, on the front if `prepend` and on the back otherwise, with
+// cancellations applied, and the matrix of the result under `generators`. With the identity as
+// the center, the path is the box's own moves in product order and the matrix is their
+// product, which is what the explanations are written in. `prepend` travels with the node so
+// labels can tell which end the box's moves joined.
+export function resolve(id, center, prepend, generators) {
   let path = center;
   for (const key of id) path = extend(path, key, prepend);
-  return { path, matrix: matrixOfPath(path), prepend };
+  return { path, matrix: matrixOfPath(path, generators), prepend };
 }
 
 // Which boxes belong to a direction: the Stern-Brocot half (only L and R), the inverse half
@@ -119,8 +154,8 @@ export function inDirection(id, direction) {
 // ---------- the trail ----------
 
 // The boxes on the way back to the identity, as ids: the center '' first, then each box you
-// reach by undoing the newest move, then the one before, up to `depth` links. On the right
-// side the newest move is the last letter of the path, and on the left it is the first, and
+// reach by undoing the newest move, then the one before, up to `depth` links. When appending,
+// the newest move is the last letter of the path, and when prepending it is the first, and
 // either way undoing it is its inverse.
 export function trail(path, prepend, depth) {
   const newestFirst = prepend ? [...path] : [...path].reverse();
@@ -136,7 +171,7 @@ export function trail(path, prepend, depth) {
 // child's y-point and the other way round, which keeps the quadrilateral convex. Swapping the
 // two boxes and using the inverse move gives the same four points.
 export function ribbonBetween(parent, child, move) {
-  const { dx, dy } = GENERATOR_BY_KEY[move];
+  const { dx, dy } = MOVE_BY_KEY[move];
   return [
     [parent.x + dx * parent.w / 4, parent.y],
     [parent.x, parent.y + dy * parent.h / 4],
@@ -176,10 +211,10 @@ export function stepIds(depth, move) {
 // corner to corner. The view is centered a fraction t of the way from O to N, so O is centered
 // at t = 0 and N at t = 1.
 export function geometryDuring(id, move, t, { width, height }) {
-  const g = GENERATOR_BY_KEY[move];
+  const { dx, dy } = MOVE_BY_KEY[move];
   const sizeO = { w: width / 3 * 2 ** -t, h: height / 3 * 2 ** -t };
   const sizeN = { w: width / 3 * 2 ** (t - 1), h: height / 3 * 2 ** (t - 1) };
-  const n = { x: g.dx * (sizeO.w + sizeN.w) / 2, y: g.dy * (sizeO.h + sizeN.h) / 2 };
+  const n = { x: dx * (sizeO.w + sizeN.w) / 2, y: dy * (sizeO.h + sizeN.h) / 2 };
 
   const throughN = id.startsWith(move);
   const box = throughN
@@ -207,6 +242,10 @@ export function pathRuns(path) {
 // The path as the terms of a continued fraction, before it is applied to the root's value:
 // the signed exponents of its runs, with a leading 0 when the path starts with L, so
 // R⁻¹ L L is [-1; 2] and L is [0; 1]. The empty path has no terms.
+//
+// This and continuedFractionTerms read the path through the STANDARD maps, R: x -> x + 1 and
+// L: x -> 1 / (1 + 1/x), whatever the generators are. With other generators they describe the
+// path, and no longer agree with the box's own rational.
 export function pathTerms(path) {
   const runs = pathRuns(path);
   const terms = runs.map((run) => run.exponent);
@@ -220,8 +259,8 @@ export function pathTerms(path) {
 // a Ls contributes a to the next level down, so a path is a continued fraction:
 //   R^a0 L^a1 R^a2 ...  ->  [a0; a1, a2, ...], with the last term raised by 1
 // because the innermost map is applied to the root's value, 1. The first move is the outermost
-// term, and a path is written in product order, so this reads the same on either side.
-// The root's empty path gives [1].
+// term, and a path is written in product order, so this reads the same either way a move was
+// added. The root's empty path gives [1].
 export function continuedFractionTerms(path) {
   const terms = pathTerms(path);
   if (terms.length === 0) return [1];
@@ -234,6 +273,8 @@ export function continuedFractionTerms(path) {
 // number tree: a node's path, with R as + and L as −, is its sign expansion after the
 // leading +. The root 1/1 is the surreal 1, and the tree below it is the surreal tree below 1.
 // Extended by ?(x + 1) = ?(x) + 1, which also gives negatives: ?(−1/2) = −1/2.
+// That reading of the path only holds for the standard generators; the value is computed from
+// the matrix, so it is well defined for any.
 //
 // Returns the node's value as n / 2^k in lowest terms, or { infinity: ±1 } when it is p/0.
 export function dyadicValue([a, b, c, d]) {

@@ -3,7 +3,7 @@
 
 import {
   extend, geometry, geometryDuring, ids, inDirection, inverseKey, resolve, ribbon,
-  ribbonBetween, stepId, stepIds, trail,
+  ribbonBetween, stepId, stepIds, trail, makeGenerators, STANDARD
 } from './logic.js';
 import { parseState, serializeState } from './url.js';
 
@@ -69,6 +69,7 @@ const HOLD_KEYS = { ArrowDown: 'down', ArrowUp: 'up' };
 // ?view=rationals&dir=down&depth=3&path=&explain=false&left=false
 const DEFAULTS = {
   view: 'paths', direction: 'both', depth: 3, center: '', explain: false, prepend: false,
+  L: STANDARD.L, R: STANDARD.R,
 };
 
 // ---------- state ----------
@@ -81,9 +82,14 @@ let state = parseState(location.search, {
   defaults: DEFAULTS,
 });
 
+// The generators, from the URL. Nothing on the page changes them yet, so they are fixed for
+// the session: a different pair is a different page load. When something does change them,
+// they become state like the rest, and `update` rebuilds `nodes` and `explainNodes`.
+const generators = makeGenerators(state.L, state.R);
+
 let boxIds = ids(state.depth);                            // which boxes there are
-const resolveAll = (center, left) =>
-  new Map(boxIds.map((id) => [id, resolve(id, center, left)]));
+const resolveAll = (center, prepend) =>
+      new Map(boxIds.map((id) => [id, resolve(id, center, prepend, generators)]));
 
 // Explanations don't depend on where the center is, so they are resolved once against the
 // identity and never change when you move. They change with the depth and the side.

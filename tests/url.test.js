@@ -5,7 +5,7 @@ const config = {
   views: ['paths', 'matrices'],
   maxDepth: 6,
   defaults: {
-    view: 'paths', direction: 'both', depth: 3, center: '', explain: false, prepend: false,
+    view: 'paths', direction: 'both', depth: 3, center: '', explain: false, prepend: false, L: [1, 0, 1, 1], R: [1, 1, 0, 1]
   },
 };
 
@@ -63,3 +63,36 @@ describe('serializeState', () => {
   });
 });
 
+describe('generators in the URL', () => {
+  it('uses the standard pair when absent', () => {
+    expect(parseState('', config)).toMatchObject({ L: [1, 0, 1, 1], R: [1, 1, 0, 1] });
+  });
+
+  it('reads L and R', () => {
+    expect(parseState('?L=0,1,1,0&R=1,1,0,1', config))
+      .toMatchObject({ L: [0, 1, 1, 0], R: [1, 1, 0, 1] });
+  });
+
+  it('falls back to both defaults if either is invalid', () => {
+    for (const query of ['?L=0,1,1,0', '?L=0,1,1,0&R=2,0,0,1', '?L=1,0,1&R=1,1,0,1',
+      '?L=a,b,c,d&R=1,1,0,1', '?L=1,,1,1&R=1,1,0,1', '?L=1,0,1,1&R=9,8,1,1']) {
+      expect(parseState(query, config)).toMatchObject({ L: [1, 0, 1, 1], R: [1, 1, 0, 1] });
+    }
+  });
+
+  it('leaves the standard pair out of the URL', () => {
+    expect(serializeState(config.defaults)).not.toMatch(/[LR]=/);
+  });
+
+  it('writes a custom pair with literal commas, and round-trips it', () => {
+    const state = { ...config.defaults, L: [0, 1, 1, 0], R: [1, 1, 0, 1] };
+    const query = serializeState(state);
+    expect(query).toContain('L=0,1,1,0&R=1,1,0,1');
+    expect(parseState(query, config)).toEqual(state);
+  });
+
+  it('keeps a custom R alone from counting as a custom pair when L is standard', () => {
+    const state = { ...config.defaults, R: [1, 2, 0, 1] };
+    expect(serializeState(state)).toContain('R=1,2,0,1');
+  });
+});

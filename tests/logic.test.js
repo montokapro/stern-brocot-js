@@ -1,23 +1,39 @@
-// Tests for logic.js, in the order the file reads: matrices, moves, the three layers
-// (ids, geometry, resolve), then the values built on paths.
+// Tests for logic.js, in the order the file reads: matrices, moves and generators, the three
+// layers (ids, geometry, resolve), the trail, stepping, then the values built on paths.
 
 import { describe, it, expect } from 'vitest';
 import {
-  IDENTITY, GENERATORS, multiply, determinant, extend, matrixOfPath, ids, geometry, resolve,
-  inDirection, pathRuns, pathTerms, continuedFractionTerms, dyadicValue, christoffelWord,
-  ribbon, trail, ribbonBetween, stepId, stepIds, geometryDuring, inverseKey
+  // matrices
+  IDENTITY, multiply, determinant,
+  // moves and generators
+  MOVES, STANDARD, STANDARD_GENERATORS, MAX_ENTRY,
+  isGenerator, inverse, makeGenerators, inverseKey, extend, matrixOfPath,
+  // the three layers
+  ids, geometry, resolve, inDirection,
+  // the trail and stepping
+  trail, ribbon, ribbonBetween, stepId, stepIds, geometryDuring,
+  // values
+  pathRuns, pathTerms, continuedFractionTerms, dyadicValue, christoffelWord,
 } from '../src/logic.js';
 
 // ---------- fixtures ----------
 
 const SPACE = { width: 1200, height: 900 };
 const DEPTH = 3;
+
+// An independent table of each move's inverse, so that inverseKey is checked against it
+// and not against itself. Everything else in this file uses this table, not inverseKey.
 const INVERSES = { L: 'l', l: 'L', R: 'r', r: 'R' };
+
+// Matrices that can be generators, including a determinant of -1.
+const VALID_GENERATORS = [
+  [1, 0, 1, 1], [1, 1, 0, 1], [0, 1, 1, 0], [1, 1, 0, -1], [2, 1, 1, 1], [1, -1, 1, 0],
+];
 
 const allIds = ids(DEPTH);
 const nonRoot = allIds.filter((id) => id.length > 0);
 
-const generator = (key) => GENERATORS.find((g) => g.key === key);
+const moveFor = (key) => MOVES.find((m) => m.key === key);
 const reversed = (path) => [...path].reverse().join('');
 const sums = ([a, b, c, d]) => [a + b, c + d];             // a node's rational as (p, q)
 const toNumber = ({ n, k }) => n / 2 ** k;
@@ -45,39 +61,95 @@ describe('determinant', () => {
   });
 });
 
-// ---------- moves ----------
+// ---------- moves and generators ----------
 
-describe('GENERATORS', () => {
+describe('MOVES', () => {
   it('are L, R and their inverses, once each', () => {
-    expect(GENERATORS.map((g) => g.key).sort()).toEqual(['L', 'R', 'l', 'r']);
-  });
-
-  it('all have determinant 1', () => {
-    for (const g of GENERATORS) expect(determinant(g.matrix)).toBe(1);
-  });
-
-  it.each(['L', 'R', 'l', 'r'])('%s and its inverse cancel in either order', (key) => {
-    const m = generator(key).matrix;
-    const inverse = generator(INVERSES[key]).matrix;
-    expect(multiply(m, inverse)).toEqual(IDENTITY);
-    expect(multiply(inverse, m)).toEqual(IDENTITY);
+    expect(MOVES.map((m) => m.key).sort()).toEqual(['L', 'R', 'l', 'r']);
   });
 
   it.each(['L', 'R'])('draws %s and its inverse in opposite directions', (key) => {
-    const g = generator(key);
-    const inverse = generator(INVERSES[key]);
-    expect([inverse.dx, inverse.dy]).toEqual([-g.dx, -g.dy]);
+    const forward = moveFor(key);
+    const back = moveFor(INVERSES[key]);
+    expect([back.dx, back.dy]).toEqual([-forward.dx, -forward.dy]);
+  });
+});
+
+describe('inverseKey', () => {
+  it.each(Object.entries(INVERSES))('maps %s to %s', (key, expected) => {
+    expect(inverseKey(key)).toBe(expected);
+  });
+});
+
+describe('isGenerator', () => {
+  it.each(VALID_GENERATORS)('accepts [%i %i; %i %i]', (a, b, c, d) => {
+    expect(isGenerator([a, b, c, d])).toBe(true);
+  });
+
+  it('rejects a determinant other than 1 or -1', () => {
+    expect(isGenerator([2, 0, 0, 1])).toBe(false);
+    expect(isGenerator([1, 1, 1, 1])).toBe(false);
+  });
+
+  it('rejects entries that are not small integers', () => {
+    expect(isGenerator([0.5, 0, 0, 2])).toBe(false);
+    expect(isGenerator([MAX_ENTRY + 1, MAX_ENTRY, 1, 1])).toBe(false); // determinant 1
+    expect(isGenerator([NaN, 0, 0, 1])).toBe(false);
+  });
+
+  it('rejects the wrong shape', () => {
+    expect(isGenerator([1, 0, 0])).toBe(false);
+    expect(isGenerator('1,0,0,1')).toBe(false);
+    expect(isGenerator(null)).toBe(false);
+  });
+});
+
+describe('inverse', () => {
+  it.each(VALID_GENERATORS)('is a two-sided inverse of [%i %i; %i %i]', (a, b, c, d) => {
+    const m = [a, b, c, d];
+    expect(multiply(m, inverse(m))).toEqual(IDENTITY);
+    expect(multiply(inverse(m), m)).toEqual(IDENTITY);
+  });
+
+  it('never returns -0', () => {
+    for (const m of VALID_GENERATORS) expect(inverse(m).some((x) => Object.is(x, -0))).toBe(false);
+  });
+});
+
+describe('STANDARD_GENERATORS', () => {
+  it('are L = [1 0; 1 1] and R = [1 1; 0 1], with the inverses derived', () => {
+    expect(STANDARD_GENERATORS.L).toEqual([1, 0, 1, 1]);
+    expect(STANDARD_GENERATORS.R).toEqual([1, 1, 0, 1]);
+    expect(STANDARD_GENERATORS.l).toEqual([1, 0, -1, 1]);
+    expect(STANDARD_GENERATORS.r).toEqual([1, -1, 0, 1]);
+  });
+
+  it('are built from STANDARD', () => {
+    expect(STANDARD_GENERATORS).toEqual(makeGenerators(STANDARD.L, STANDARD.R));
+  });
+
+  it('all have determinant 1', () => {
+    for (const key of Object.keys(INVERSES)) {
+      expect(determinant(STANDARD_GENERATORS[key])).toBe(1);
+    }
+  });
+
+  it.each(Object.keys(INVERSES))('%s and its inverse cancel in either order', (key) => {
+    const m = STANDARD_GENERATORS[key];
+    const back = STANDARD_GENERATORS[INVERSES[key]];
+    expect(multiply(m, back)).toEqual(IDENTITY);
+    expect(multiply(back, m)).toEqual(IDENTITY);
   });
 });
 
 describe('extend', () => {
-  it('appends', () => {
+  it('appends a move to the back', () => {
     expect(extend('', 'L', false)).toBe('L');
     expect(extend('R', 'L', false)).toBe('RL');
     expect(extend('R', 'R', false)).toBe('RR');
   });
 
-  it('prepends', () => {
+  it('prepends a move to the front', () => {
     expect(extend('', 'L', true)).toBe('L');
     expect(extend('R', 'L', true)).toBe('LR');
     expect(extend('R', 'R', true)).toBe('RR');
@@ -98,33 +170,38 @@ describe('extend', () => {
 
 describe('matrixOfPath', () => {
   it('gives the identity for the empty path', () => {
-    expect(matrixOfPath('')).toEqual(IDENTITY);
+    expect(matrixOfPath('', STANDARD_GENERATORS)).toEqual(IDENTITY);
   });
 
   it('gives the generator for a single move', () => {
-    for (const { key, matrix } of GENERATORS) expect(matrixOfPath(key)).toEqual(matrix);
+    for (const key of Object.keys(INVERSES)) {
+      expect(matrixOfPath(key, STANDARD_GENERATORS)).toEqual(STANDARD_GENERATORS[key]);
+    }
   });
 
   it('multiplies the moves left to right', () => {
-    expect(matrixOfPath('LR')).toEqual([1, 1, 1, 2]);
-    expect(matrixOfPath('RL')).toEqual([2, 1, 1, 1]);
-    expect(matrixOfPath('LRl')).toEqual(multiply(matrixOfPath('LR'), matrixOfPath('l')));
+    expect(matrixOfPath('LR', STANDARD_GENERATORS)).toEqual([1, 1, 1, 2]);
+    expect(matrixOfPath('RL', STANDARD_GENERATORS)).toEqual([2, 1, 1, 1]);
+    expect(matrixOfPath('LRl', STANDARD_GENERATORS))
+      .toEqual(multiply(matrixOfPath('LR', STANDARD_GENERATORS), STANDARD_GENERATORS.l));
   });
 
   it('gives the identity for a move followed by its inverse', () => {
-    expect(matrixOfPath('Rr')).toEqual(IDENTITY);
-    expect(matrixOfPath('lL')).toEqual(IDENTITY);
+    expect(matrixOfPath('Rr', STANDARD_GENERATORS)).toEqual(IDENTITY);
+    expect(matrixOfPath('lL', STANDARD_GENERATORS)).toEqual(IDENTITY);
   });
 
   it('has determinant 1 for every box', () => {
-    for (const id of allIds) expect(determinant(matrixOfPath(id))).toBe(1);
+    for (const id of allIds) {
+      expect(determinant(matrixOfPath(id, STANDARD_GENERATORS))).toBe(1);
+    }
   });
 
   it('reaches six matrices by two paths each, by the braid relations', () => {
     // L R⁻¹ L = R⁻¹ L R⁻¹ and R L⁻¹ R = L⁻¹ R L⁻¹, and their consequences
     const byMatrix = new Map();
     for (const id of allIds) {
-      const key = matrixOfPath(id).join(',');
+      const key = matrixOfPath(id, STANDARD_GENERATORS).join(',');
       byMatrix.set(key, [...(byMatrix.get(key) ?? []), id]);
     }
     const groups = [...byMatrix.values()].filter((g) => g.length > 1).map((g) => g.sort());
@@ -132,6 +209,23 @@ describe('matrixOfPath', () => {
     groups.forEach((g) => expect(g).toHaveLength(2));
     expect(groups).toContainEqual(['LrL', 'rLr']);
     expect(groups).toContainEqual(['RlR', 'lRl']);
+  });
+
+  describe('with other generators', () => {
+    const swapped = makeGenerators(STANDARD.R, STANDARD.L);
+
+    it('uses the given matrices for the same letters', () => {
+      expect(matrixOfPath('L', swapped)).toEqual(STANDARD.R);
+      expect(matrixOfPath('lr', swapped))
+        .toEqual(multiply(inverse(STANDARD.R), inverse(STANDARD.L)));
+    });
+
+    it('keeps determinant 1 or -1 for every box', () => {
+      const flip = makeGenerators([0, 1, 1, 0], STANDARD.R);
+      for (const id of allIds) {
+        expect(Math.abs(determinant(matrixOfPath(id, flip)))).toBe(1);
+      }
+    });
   });
 });
 
@@ -186,11 +280,11 @@ describe('geometry', () => {
 
   it('meets each box to its parent corner to corner', () => {
     for (const id of nonRoot) {
-      const g = generator(id.slice(-1));
+      const { dx, dy } = moveFor(id.slice(-1));
       const parent = geometry(id.slice(0, -1), SPACE);
       const child = geometry(id, SPACE);
-      expect(parent.x + g.dx * parent.w / 2).toBeCloseTo(child.x - g.dx * child.w / 2);
-      expect(parent.y + g.dy * parent.h / 2).toBeCloseTo(child.y - g.dy * child.h / 2);
+      expect(parent.x + dx * parent.w / 2).toBeCloseTo(child.x - dx * child.w / 2);
+      expect(parent.y + dy * parent.h / 2).toBeCloseTo(child.y - dy * child.h / 2);
     }
   });
 
@@ -242,38 +336,45 @@ describe('geometry', () => {
 describe('resolve when appending', () => {
   it('is the id itself when the center is the identity', () => {
     for (const id of allIds) {
-      expect(resolve(id, '', false)).toEqual({ path: id, matrix: matrixOfPath(id), left: false });
+      expect(resolve(id, '', false, STANDARD_GENERATORS)).toEqual({
+        path: id, matrix: matrixOfPath(id, STANDARD_GENERATORS), prepend: false,
+      });
     }
   });
 
   it('cancels moves against the center', () => {
-    expect(resolve('r', 'R', false)).toEqual({ path: '', matrix: IDENTITY, left: false });
-    expect(resolve('lR', 'RL', false).path).toBe('RR');
+    expect(resolve('r', 'R', false, STANDARD_GENERATORS))
+      .toEqual({ path: '', matrix: IDENTITY, prepend: false });
+    expect(resolve('lR', 'RL', false, STANDARD_GENERATORS).path).toBe('RR');
   });
 
   it('appends moves that do not cancel', () => {
-    expect(resolve('LR', 'RL', false).path).toBe('RLLR');
-    expect(resolve('L', 'R', false).matrix).toEqual([2, 1, 1, 1]);
+    expect(resolve('LR', 'RL', false, STANDARD_GENERATORS).path).toBe('RLLR');
+    expect(resolve('L', 'R', false, STANDARD_GENERATORS).matrix).toEqual([2, 1, 1, 1]);
   });
 
   it("multiplies the center's matrix by the box's, even where moves cancel", () => {
     const center = 'RL';
     for (const id of allIds) {
-      expect(resolve(id, center, false).matrix)
-        .toEqual(multiply(matrixOfPath(center), matrixOfPath(id)));
+      expect(resolve(id, center, false, STANDARD_GENERATORS).matrix).toEqual(multiply(
+        matrixOfPath(center, STANDARD_GENERATORS),
+        matrixOfPath(id, STANDARD_GENERATORS),
+      ));
     }
   });
 
   it('always gives a reduced path', () => {
-    for (const id of allIds) expect(resolve(id, 'RLr', false).path).not.toMatch(/Ll|lL|Rr|rR/);
+    for (const id of allIds) {
+      expect(resolve(id, 'RLr', false, STANDARD_GENERATORS).path).not.toMatch(/Ll|lL|Rr|rR/);
+    }
   });
 });
 
 describe('resolve when prepending', () => {
-  it("is the id reversed when the center is the identity, because each move is prepended", () => {
+  it('is the id reversed when the center is the identity, because each move is prepended', () => {
     for (const id of allIds) {
-      expect(resolve(id, '', true)).toEqual({
-        path: reversed(id), matrix: matrixOfPath(reversed(id)), left: true,
+      expect(resolve(id, '', true, STANDARD_GENERATORS)).toEqual({
+        path: reversed(id), matrix: matrixOfPath(reversed(id), STANDARD_GENERATORS), prepend: true,
       });
     }
   });
@@ -287,36 +388,51 @@ describe('resolve when prepending', () => {
     ['RL', 'LR', [2, 3]],
     ['RR', 'RR', [3, 1]],
   ])('gives the Calkin-Wilf rational for the box %j', (id, path, rational) => {
-    const node = resolve(id, '', true);
+    const node = resolve(id, '', true, STANDARD_GENERATORS);
     expect(node.path).toBe(path);
     expect(sums(node.matrix)).toEqual(rational);
   });
 
   it('prepends moves to the center', () => {
-    expect(resolve('R', 'RL', true).path).toBe('RRL');
-    expect(resolve('LR', 'RL', true).path).toBe('RLRL');
+    expect(resolve('R', 'RL', true, STANDARD_GENERATORS).path).toBe('RRL');
+    expect(resolve('LR', 'RL', true, STANDARD_GENERATORS).path).toBe('RLRL');
   });
 
   it('cancels moves against the front of the center', () => {
-    expect(resolve('r', 'R', true)).toEqual({ path: '', matrix: IDENTITY, left: true });
-    expect(resolve('r', 'RL', true).path).toBe('L');
+    expect(resolve('r', 'R', true, STANDARD_GENERATORS))
+      .toEqual({ path: '', matrix: IDENTITY, prepend: true });
+    expect(resolve('r', 'RL', true, STANDARD_GENERATORS).path).toBe('L');
   });
 
   it("multiplies the box's matrix by the center's, even where moves cancel", () => {
     const center = 'RL';
     for (const id of allIds) {
-      expect(resolve(id, center, true).matrix)
-        .toEqual(multiply(matrixOfPath(reversed(id)), matrixOfPath(center)));
+      expect(resolve(id, center, true, STANDARD_GENERATORS).matrix).toEqual(multiply(
+        matrixOfPath(reversed(id), STANDARD_GENERATORS),
+        matrixOfPath(center, STANDARD_GENERATORS),
+      ));
     }
   });
 
   it('always gives a reduced path', () => {
-    for (const id of allIds) expect(resolve(id, 'RLr', true).path).not.toMatch(/Ll|lL|Rr|rR/);
+    for (const id of allIds) {
+      expect(resolve(id, 'RLr', true, STANDARD_GENERATORS).path).not.toMatch(/Ll|lL|Rr|rR/);
+    }
   });
 
   it('keeps the same matrix for the center when the side flips', () => {
     // a path is in product order, so flipping the side reinterprets nothing
-    expect(resolve('', 'RLr', true).matrix).toEqual(resolve('', 'RLr', false).matrix);
+    expect(resolve('', 'RLr', true, STANDARD_GENERATORS).matrix)
+      .toEqual(resolve('', 'RLr', false, STANDARD_GENERATORS).matrix);
+  });
+});
+
+describe('resolve with other generators', () => {
+  const swapped = makeGenerators(STANDARD.R, STANDARD.L);
+
+  it.each([false, true])('uses them on either side (prepend: %s)', (prepend) => {
+    expect(resolve('L', '', prepend, swapped).matrix).toEqual(STANDARD.R);
+    expect(resolve('l', 'L', prepend, swapped)).toEqual({ path: '', matrix: IDENTITY, prepend });
   });
 });
 
@@ -338,6 +454,122 @@ describe('inDirection', () => {
   });
 });
 
+// ---------- the trail ----------
+
+describe('trail', () => {
+  it('is only the center for the empty path', () => {
+    expect(trail('', false, 3)).toEqual(['']);
+  });
+
+  it('undoes the newest move first, on either side', () => {
+    expect(trail('LR', false, 3)).toEqual(['', 'r', 'rl']); // newest is the last letter
+    expect(trail('RL', true, 3)).toEqual(['', 'r', 'rl']);  // newest is the first letter
+  });
+
+  it('stops at the depth', () => {
+    expect(trail('LRL', false, 2)).toEqual(['', 'l', 'lr']);
+  });
+
+  it('reaches shorter and shorter paths when resolved against the center', () => {
+    const path = 'LRL';
+    for (const prepend of [false, true]) {
+      trail(path, prepend, 6).forEach((id, k) => {
+        const expected = prepend ? path.slice(k) : path.slice(0, path.length - k);
+        expect(resolve(id, path, prepend, STANDARD_GENERATORS).path).toBe(expected);
+      });
+    }
+  });
+});
+
+describe('ribbon', () => {
+  const space = { width: 72, height: 48 }; // a root 24 wide and 16 high
+
+  it('links the root to the box up-left of it', () => {
+    expect(ribbon('', 'r', space)).toEqual([[-6, 0], [0, -4], [-15, -12], [-18, -10]]);
+  });
+
+  it('tapers: the next link, between boxes half the size, is half as big', () => {
+    expect(ribbon('r', 'rl', space)).toEqual([[-15, -12], [-18, -14], [-10.5, -18], [-9, -17]]);
+  });
+});
+
+describe('ribbonBetween', () => {
+  it('links the same four points whichever box is called the parent', () => {
+    const near = geometry('', SPACE);
+    const far = geometry('r', SPACE);
+    const sorted = (quad) => quad.map((point) => point.join(',')).sort();
+    expect(sorted(ribbonBetween(near, far, 'r'))).toEqual(sorted(ribbonBetween(far, near, 'R')));
+  });
+});
+
+// ---------- stepping ----------
+
+describe('stepId', () => {
+  it.each([
+    ['', 'R', 'r'],    // the old center is now behind you
+    ['R', 'R', ''],    // the box you stepped to is the new center
+    ['RL', 'R', 'L'],
+    ['L', 'R', 'rL'],
+  ])('the box %j after a step to %j is %j', (id, step, expected) => {
+    expect(stepId(id, step)).toBe(expected);
+  });
+
+  it('is undone by stepping back', () => {
+    for (const step of Object.keys(INVERSES)) {
+      for (const id of allIds) expect(stepId(stepId(id, step), INVERSES[step])).toBe(id);
+    }
+  });
+});
+
+describe('stepIds', () => {
+  it('has the old ball and the boxes one level past its edge that the step brings in', () => {
+    const set = stepIds(3, 'R');
+    expect(set).toHaveLength(53 + 27);
+    expect(set.every((id) => id.length <= 4)).toBe(true);
+  });
+
+  it('contains exactly the new ball once stepped', () => {
+    const after = stepIds(3, 'R').map((id) => stepId(id, 'R')).filter((id) => id.length <= 3);
+    expect(after).toHaveLength(allIds.length);
+    expect(new Set(after)).toEqual(new Set(allIds));
+  });
+});
+
+describe('geometryDuring', () => {
+  const fields = ['x', 'y', 'w', 'h'];
+
+  it('starts at the layout before the step and ends at the layout after it', () => {
+    for (const step of Object.keys(INVERSES)) {
+      for (const id of stepIds(3, step)) {
+        const start = geometryDuring(id, step, 0, SPACE);
+        const end = geometryDuring(id, step, 1, SPACE);
+        for (const f of fields) {
+          expect(start[f]).toBeCloseTo(geometry(id, SPACE)[f]);
+          expect(end[f]).toBeCloseTo(geometry(stepId(id, step), SPACE)[f]);
+        }
+      }
+    }
+  });
+
+  it('changes a size by the same ratio at every point of the step', () => {
+    // geometric, not linear: halfway is the geometric mean of the two sizes
+    const mid = geometryDuring('RL', 'R', 0.5, SPACE);
+    expect(mid.w).toBeCloseTo(Math.sqrt(geometry('RL', SPACE).w * geometry('L', SPACE).w));
+  });
+
+  it('keeps every box meeting its parent corner to corner throughout the step', () => {
+    for (const t of [0, 0.25, 0.5, 0.75, 1]) {
+      for (const id of stepIds(3, 'R').filter((i) => i.length > 0)) {
+        const { dx, dy } = moveFor(id.slice(-1));
+        const p = geometryDuring(id.slice(0, -1), 'R', t, SPACE);
+        const c = geometryDuring(id, 'R', t, SPACE);
+        expect(p.x + dx * p.w / 2).toBeCloseTo(c.x - dx * c.w / 2);
+        expect(p.y + dy * p.h / 2).toBeCloseTo(c.y - dy * c.h / 2);
+      }
+    }
+  });
+});
+
 // ---------- values ----------
 
 describe('rationals (the column sums)', () => {
@@ -351,7 +583,7 @@ describe('rationals (the column sums)', () => {
     ['r', [0, 1]],
     ['ll', [1, -1]],  // signs are not normalized
   ])('the path %j has value %j', (path, expected) => {
-    expect(sums(matrixOfPath(path))).toEqual(expected);
+    expect(sums(matrixOfPath(path, STANDARD_GENERATORS))).toEqual(expected);
   });
 });
 
@@ -411,9 +643,9 @@ describe('continuedFractionTerms', () => {
   });
 
   it("evaluates to the box's rational wherever that is finite, on either side", () => {
-    for (const left of [false, true]) {
+    for (const prepend of [false, true]) {
       for (const id of allIds) {
-        const { path, matrix } = resolve(id, '', left);
+        const { path, matrix } = resolve(id, '', prepend, STANDARD_GENERATORS);
         const [p, q] = sums(matrix);
         if (q !== 0) expect(evaluate(continuedFractionTerms(path))).toBeCloseTo(p / q);
       }
@@ -436,12 +668,12 @@ describe('dyadicValue', () => {
     ['ll', { n: -1, k: 0 }],       // 1 over -1 is the integer -1
     ['l', { infinity: 1 }],
   ])('the path %j has value %j', (path, expected) => {
-    expect(dyadicValue(matrixOfPath(path))).toEqual(expected);
+    expect(dyadicValue(matrixOfPath(path, STANDARD_GENERATORS))).toEqual(expected);
   });
 
   it('is in lowest terms', () => {
     for (const id of allIds) {
-      const dyadic = dyadicValue(matrixOfPath(id));
+      const dyadic = dyadicValue(matrixOfPath(id, STANDARD_GENERATORS));
       if (dyadic.infinity === undefined && dyadic.k > 0) {
         expect(Math.abs(dyadic.n) % 2).toBe(1);
       }
@@ -452,7 +684,7 @@ describe('dyadicValue', () => {
     // a box's bounds are its columns: right (a, c) and left (b, d)
     const inside = nonRoot.filter((id) => /^[LR]+$/.test(id));
     for (const id of inside) {
-      const [a, b, c, d] = matrixOfPath(id);
+      const [a, b, c, d] = matrixOfPath(id, STANDARD_GENERATORS);
       if (c !== 0 && d !== 0) {
         const right = toNumber(dyadicValue([a, 0, c, 0]));
         const left = toNumber(dyadicValue([b, 0, d, 0]));
@@ -492,7 +724,7 @@ describe('christoffelWord', () => {
 
   it('takes |u| steps across and |v| steps up, for every box', () => {
     for (const id of allIds) {
-      const [u, v] = sums(matrixOfPath(id));
+      const [u, v] = sums(matrixOfPath(id, STANDARD_GENERATORS));
       const word = christoffelWord(u, v).letters;
       expect(word.filter((l) => l.letter === 'x')).toHaveLength(Math.abs(u));
       expect(word.filter((l) => l.letter === 'y')).toHaveLength(Math.abs(v));
@@ -515,117 +747,5 @@ describe('christoffelWord', () => {
       letters: [{ letter: 'y', negative: true }, { letter: 'x', negative: false }],
       split: 1,
     });
-  });
-});
-
-describe('trail', () => {
-  it('is only the center for the empty path', () => {
-    expect(trail('', false, 3)).toEqual(['']);
-  });
-
-  it('undoes the newest move first, on either side', () => {
-    expect(trail('LR', false, 3)).toEqual(['', 'r', 'rl']); // newest is the last letter
-    expect(trail('RL', true, 3)).toEqual(['', 'r', 'rl']);  // newest is the first letter
-  });
-
-  it('stops at the depth', () => {
-    expect(trail('LRL', false, 2)).toEqual(['', 'l', 'lr']);
-  });
-
-  it('reaches shorter and shorter paths when resolved against the center', () => {
-    const path = 'LRL';
-    for (const left of [false, true]) {
-      trail(path, left, 6).forEach((id, k) => {
-        const expected = left ? path.slice(k) : path.slice(0, path.length - k);
-        expect(resolve(id, path, left).path).toBe(expected);
-      });
-    }
-  });
-});
-
-describe('ribbon', () => {
-  const space = { width: 72, height: 48 }; // a root 24 wide and 16 high
-
-  it('links the root to the box up-left of it', () => {
-    expect(ribbon('', 'r', space)).toEqual([[-6, 0], [0, -4], [-15, -12], [-18, -10]]);
-  });
-
-  it('tapers: the next link, between boxes half the size, is half as big', () => {
-    expect(ribbon('r', 'rl', space)).toEqual([[-15, -12], [-18, -14], [-10.5, -18], [-9, -17]]);
-  });
-});
-
-describe('stepId', () => {
-  it.each([
-    ['', 'R', 'r'],    // the old center is now behind you
-    ['R', 'R', ''],    // the box you stepped to is the new center
-    ['RL', 'R', 'L'],
-    ['L', 'R', 'rL'],
-  ])('the box %j after a step to %j is %j', (id, move, expected) => {
-    expect(stepId(id, move)).toBe(expected);
-  });
-
-  it('is undone by stepping back', () => {
-    for (const move of ['L', 'R', 'l', 'r']) {
-      for (const id of allIds) expect(stepId(stepId(id, move), inverseKey(move))).toBe(id);
-    }
-  });
-});
-
-describe('stepIds', () => {
-  it('has the old ball and the boxes one level past its edge that the step brings in', () => {
-    const set = stepIds(3, 'R');
-    expect(set).toHaveLength(53 + 27);
-    expect(set.every((id) => id.length <= 4)).toBe(true);
-  });
-
-  it('contains exactly the new ball once stepped', () => {
-    const after = stepIds(3, 'R').map((id) => stepId(id, 'R')).filter((id) => id.length <= 3);
-    expect(after).toHaveLength(allIds.length);
-    expect(new Set(after)).toEqual(new Set(allIds));
-  });
-});
-
-describe('geometryDuring', () => {
-  const fields = ['x', 'y', 'w', 'h'];
-
-  it('starts at the layout before the step and ends at the layout after it', () => {
-    for (const move of ['L', 'R', 'l', 'r']) {
-      for (const id of stepIds(3, move)) {
-        const start = geometryDuring(id, move, 0, SPACE);
-        const end = geometryDuring(id, move, 1, SPACE);
-        for (const f of fields) {
-          expect(start[f]).toBeCloseTo(geometry(id, SPACE)[f]);
-          expect(end[f]).toBeCloseTo(geometry(stepId(id, move), SPACE)[f]);
-        }
-      }
-    }
-  });
-
-  it('changes a size by the same ratio at every point of the step', () => {
-    // geometric, not linear: halfway is the geometric mean of the two sizes
-    const mid = geometryDuring('RL', 'R', 0.5, SPACE);
-    expect(mid.w).toBeCloseTo(Math.sqrt(geometry('RL', SPACE).w * geometry('L', SPACE).w));
-  });
-
-  it('keeps every box meeting its parent corner to corner throughout the step', () => {
-    for (const t of [0, 0.25, 0.5, 0.75, 1]) {
-      for (const id of stepIds(3, 'R').filter((i) => i.length > 0)) {
-        const g = generator(id.slice(-1));
-        const p = geometryDuring(id.slice(0, -1), 'R', t, SPACE);
-        const c = geometryDuring(id, 'R', t, SPACE);
-        expect(p.x + g.dx * p.w / 2).toBeCloseTo(c.x - g.dx * c.w / 2);
-        expect(p.y + g.dy * p.h / 2).toBeCloseTo(c.y - g.dy * c.h / 2);
-      }
-    }
-  });
-});
-
-describe('ribbonBetween', () => {
-  it('links the same four points whichever box is called the parent', () => {
-    const near = geometry('', SPACE);
-    const far = geometry('r', SPACE);
-    const sorted = (quad) => quad.map((point) => point.join(',')).sort();
-    expect(sorted(ribbonBetween(near, far, 'r'))).toEqual(sorted(ribbonBetween(far, near, 'R')));
   });
 });
